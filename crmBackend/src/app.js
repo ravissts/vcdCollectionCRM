@@ -1,0 +1,31 @@
+
+const express = require("express");
+const cors = require("cors");
+
+const app = express();
+
+// Routes
+const authRoutes = require("./routes/authRoutes");
+const leadRoutes = require("./routes/leadRoutes");
+const leadImportRoutes = require("./routes/leadImportRoutes");
+const userRoutes = require("./routes/userRoutes");
+
+// Middleware
+app.use(cors());
+app.use(express.json());
+
+// Health Check
+app.get("/", (req, res) => {
+  res.status(200).json({
+    success: true,
+    message: "Interior CRM API is running",
+  });
+});
+
+// Authentication Routes
+app.use("/api/auth", authRoutes);
+app.use("/api/leads/import", leadImportRoutes);
+app.use("/api/leads", leadRoutes);
+app.use("/api/users", userRoutes);
+
+module.exports = app;
