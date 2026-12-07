@@ -16,9 +16,10 @@ const work = [
   ["electricalWork", "Electrical Work"],
   ["civilWork", "Civil Work"],
   ["modularKitchen", "Modular Kitchen"],
-  ["siteVisitRequired", "Site Visit Required"],
 ];
 
+const customerRequirements = ["customerRequirements", "Customer Requirements"];
+const interiorWorkRequirements = ["interiorWorkRequirements", "Interior Work Requirements"];
 const notes = [
   ["otherCustomizations", "Other Customizations"],
   ["additionalNotes", "Additional Notes"],
@@ -26,19 +27,36 @@ const notes = [
 
 const inputStyle = "mt-1.5 w-full rounded-lg border border-[#E4E0D8] bg-white px-3 py-2 text-sm text-[#252525] outline-none focus:border-[#B99550]";
 const labelStyle = "block min-w-0 text-xs font-medium text-[#555149]";
+const minCompletionDate = "1000-01-01";
+const maxCompletionDate = "9999-12-31";
 
 function fieldValue(requirements, name, type) {
   const value = requirements[name] ?? "";
-  return type === "date" ? value.slice(0, 10) : value;
+  if (type !== "date") return value;
+  const date = value.split("T")[0];
+  return /^[1-9]\d{3}-\d{2}-\d{2}$/.test(date) ? date : "";
+}
+
+function RequirementTextarea({ field: [name, label], requirements }) {
+  const id = `lead-requirements-${name}`;
+  return (
+    <div>
+      <label htmlFor={id} className={labelStyle}>{label}</label>
+      <textarea id={id} name={name} rows={3} defaultValue={requirements[name] ?? ""} className={`${inputStyle} resize-y`} />
+    </div>
+  );
 }
 
 function LeadRequirementsForm({ requirements = {}, onSave, saving }) {
+  const hasInvalidSavedDate =
+    requirements.expectedCompletionDate && !fieldValue(requirements, "expectedCompletionDate", "date");
+
   const handleSubmit = (event) => {
     event.preventDefault();
     const form = new FormData(event.currentTarget);
     const changes = {};
 
-    for (const [name, , type] of [...fields, ...notes]) {
+    for (const [name, , type] of [customerRequirements, ...fields, interiorWorkRequirements, ...notes]) {
       const value = form.get(name).trim();
       if (value === String(fieldValue(requirements, name, type))) continue;
       if (type === "number" && value === "") continue;
@@ -50,25 +68,39 @@ function LeadRequirementsForm({ requirements = {}, onSave, saving }) {
       if (checked !== Boolean(requirements[name])) changes[name] = checked;
     }
 
+    const siteVisitRequired = form.get("siteVisitRequired") === "true";
+    if (siteVisitRequired !== Boolean(requirements.siteVisitRequired)) {
+      changes.siteVisitRequired = siteVisitRequired;
+    }
+
     onSave(changes);
   };
 
   return (
     <form id="lead-requirements-form" onSubmit={handleSubmit}>
       <fieldset disabled={saving} className="space-y-5">
+        <RequirementTextarea field={customerRequirements} requirements={requirements} />
+
         <div className="grid gap-3 sm:grid-cols-2">
           {fields.map(([name, label, type = "text"]) => (
-            <label key={name} className={labelStyle}>
-              {label}
-              <input
-                name={name}
-                type={type}
-                defaultValue={fieldValue(requirements, name, type)}
-                min={type === "number" ? 0 : undefined}
-                step={type === "number" && name !== "numberOfRooms" ? "any" : undefined}
-                className={inputStyle}
-              />
-            </label>
+            <div key={name} className="min-w-0">
+              <label className={labelStyle}>
+                {label}
+                <input
+                  name={name}
+                  type={type}
+                  defaultValue={fieldValue(requirements, name, type)}
+                  min={type === "date" ? minCompletionDate : type === "number" ? 0 : undefined}
+                  max={type === "date" ? maxCompletionDate : undefined}
+                  step={type === "number" && name !== "numberOfRooms" ? "any" : undefined}
+                  aria-describedby={type === "date" && hasInvalidSavedDate ? "lead-completion-date-hint" : undefined}
+                  className={inputStyle}
+                />
+              </label>
+              {type === "date" && hasInvalidSavedDate && (
+                <p id="lead-completion-date-hint" className={`mt-1 ${labelStyle}`}>Enter a corrected completion date. The saved year is out of range.</p>
+              )}
+            </div>
           ))}
         </div>
 
@@ -84,11 +116,20 @@ function LeadRequirementsForm({ requirements = {}, onSave, saving }) {
           </div>
         </fieldset>
 
-        {notes.map(([name, label]) => (
-          <label key={name} className={labelStyle}>
-            {label}
-            <textarea name={name} rows={3} defaultValue={requirements[name] ?? ""} className={`${inputStyle} resize-y`} />
-          </label>
+        <RequirementTextarea field={interiorWorkRequirements} requirements={requirements} />
+
+        <div className="grid gap-3 sm:grid-cols-2">
+          <div className="min-w-0">
+            <label htmlFor="lead-site-visit-required" className={labelStyle}>Site Visit Requirement</label>
+            <select id="lead-site-visit-required" name="siteVisitRequired" defaultValue={String(Boolean(requirements.siteVisitRequired))} className={inputStyle}>
+              <option value="false">No</option>
+              <option value="true">Yes</option>
+            </select>
+          </div>
+        </div>
+
+        {notes.map((field) => (
+          <RequirementTextarea key={field[0]} field={field} requirements={requirements} />
         ))}
       </fieldset>
     </form>

@@ -5,51 +5,78 @@ import {
   Upload,
   ClipboardList,
   FileText,
-  ChevronDown,
 } from "lucide-react";
 
-function Sidebar({ activePage = "Leads", onNavigate }) {
-  const salesItems = [
-    {
-      name: "Leads",
-      icon: Users,
-    },
-    {
-      name: "Import Leads",
-      icon: Upload,
-    },
+function Sidebar({
+  activePage = "Leads",
+  onNavigate,
+  user,
+}) {
+  const isSalesExecutive = user?.role === "Sales Executive";
 
-    {
-  name: "Sales Team",
-  icon: Users,
-},
-  ];
+  const salesItems = isSalesExecutive
+    ? [
+        {
+          name: "My Leads",
+          page: "Leads",
+          icon: Users,
+        },
+      ]
+    : [
+        {
+          name: "Leads",
+          page: "Leads",
+          icon: Users,
+        },
+        {
+          name: "Import Leads",
+          page: "Import Leads",
+          icon: Upload,
+        },
+        {
+          name: "Sales Team",
+          page: "Sales Team",
+          icon: Users,
+        },
+      ];
 
-  const comingNextItems = [
-    {
-      name: "Dashboard",
-      icon: LayoutDashboard,
-    },
-    {
-      name: "Follow-ups",
-      icon: ClipboardList,
-    },
-    {
-      name: "Quotations",
-      icon: FileText,
-    },
-  ];
+  const comingNextItems = isSalesExecutive
+    ? [
+        {
+          name: "Follow-ups",
+          icon: ClipboardList,
+        },
+        {
+          name: "Quotations",
+          icon: FileText,
+        },
+      ]
+    : [
+        {
+          name: "Dashboard",
+          icon: LayoutDashboard,
+        },
+        {
+          name: "Follow-ups",
+          icon: ClipboardList,
+        },
+        {
+          name: "Quotations",
+          icon: FileText,
+        },
+      ];
 
   const renderMenuItem = (item, disabled = false) => {
     const Icon = item.icon;
-    const isActive = activePage === item.name;
+    const page = item.page || item.name;
+    const isActive = activePage === page;
 
     return (
       <button
         key={item.name}
         type="button"
         disabled={disabled}
-        onClick={() => onNavigate?.(item.name)}
+        onClick={() => onNavigate?.(page)}
         className={`w-full flex items-center gap-3 px-3 py-3 rounded-lg text-[14px] font-medium transition-all duration-200
           ${
             isActive
@@ -60,7 +87,6 @@ function Sidebar({ activePage = "Leads", onNavigate }) {
           }`}
       >
         <Icon size={18} strokeWidth={1.8} />
-
         <span>{item.name}</span>
       </button>
     );
@@ -92,6 +118,12 @@ function Sidebar({ activePage = "Leads", onNavigate }) {
         </p>
 
         <div className="space-y-1">
+          {isSalesExecutive && renderMenuItem({
+            name: "Dashboard",
+            page: "Dashboard",
+            icon: LayoutDashboard,
+          })}
+
           {salesItems.map((item) => renderMenuItem(item))}
         </div>
       </div>

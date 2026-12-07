@@ -1,26 +1,40 @@
 
 import { useState } from "react";
+
 import Sidebar from "./Sidebar";
 import Navbar from "./Navbar";
+
 import Leads from "../../pages/Leads";
 import SalesTeam from "../../pages/SalesTeam";
 import ImportLeads from "../../pages/ImportLeads";
-
-
+import SalesExecutiveDashboard from "../../pages/SalesExecutiveDashboard";
 
 function DashboardLayout({ user, onLogout }) {
-  const [activePage, setActivePage] = useState("Leads");
+  const isSalesExecutive = user?.role === "Sales Executive";
+
+  const [activePage, setActivePage] = useState(
+    isSalesExecutive ? "Dashboard" : "Leads"
+  );
+
   const isImportPage = activePage === "Import Leads";
 
   const renderPage = () => {
     switch (activePage) {
+      case "Dashboard":
+        return isSalesExecutive ? (
+          <SalesExecutiveDashboard
+            user={user}
+            onNavigate={setActivePage}
+          />
+        ) : null;
+
       case "Leads":
-        return <Leads />;
+        return <Leads user={user} />;
 
       case "Import Leads":
         return <ImportLeads user={user} />;
 
-        case "Sales Team":
+      case "Sales Team":
         return <SalesTeam />;
 
       default:
@@ -29,20 +43,37 @@ function DashboardLayout({ user, onLogout }) {
   };
 
   return (
-    <div className={`min-h-screen flex bg-[#F3F0E7] ${isImportPage ? "max-md:flex-col max-md:[&>aside]:w-full max-md:[&>aside]:min-h-0" : ""}`}>
+    <div
+      className={`min-h-screen flex bg-[#F3F0E7] ${
+        isImportPage
+          ? "max-md:flex-col max-md:[&>aside]:w-full max-md:[&>aside]:min-h-0"
+          : ""
+      }`}
+    >
       <Sidebar
         activePage={activePage}
         onNavigate={setActivePage}
+        user={user}
       />
 
-      <div className={`flex-1 min-w-0 flex flex-col ${isImportPage ? "max-md:[&>header]:overflow-x-auto" : ""}`}>
+      <div
+        className={`flex-1 min-w-0 flex flex-col ${
+          isImportPage ? "max-md:[&>header]:overflow-x-auto" : ""
+        }`}
+      >
         <Navbar
           activePage={activePage}
           user={user}
           onLogout={onLogout}
         />
 
-        <main className={isImportPage ? "flex-1 p-4 md:p-6" : "flex-1 p-6"}>
+        <main
+          className={
+            isImportPage
+              ? "flex-1 p-4 md:p-6"
+              : "flex-1 p-6"
+          }
+        >
           {renderPage()}
         </main>
       </div>

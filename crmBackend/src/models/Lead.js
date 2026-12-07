@@ -60,6 +60,16 @@ const leadSchema = new mongoose.Schema(
 
     // Lead Requirement Management
     requirements: {
+      customerRequirements: {
+        type: String,
+        trim: true,
+      },
+
+      interiorWorkRequirements: {
+        type: String,
+        trim: true,
+      },
+
       numberOfRooms: {
         type: Number,
         min: 0,
@@ -132,6 +142,8 @@ const leadSchema = new mongoose.Schema(
 
       expectedCompletionDate: {
         type: Date,
+        min: new Date("1000-01-01"),
+        max: new Date("9999-12-31T23:59:59.999Z"),
       },
 
       siteVisitRequired: {

@@ -42,14 +42,14 @@ export const updateUserStatus = async (id, isActive) => {
   });
 };
 
-// Get Active Sales Executives
-export const getSalesExecutives = async () => {
+// Get active users eligible for lead assignment
+export const getLeadAssignees = async () => {
   const response = await getAllUsers();
 
   return {
     ...response,
     data: (response.data || []).filter(
-      (user) => user.role === "Sales Executive" && user.isActive
+      (user) => user.isActive && ["Team Leader", "Sales Executive"].includes(user.role)
     ),
   };
 };

@@ -4,7 +4,9 @@ function LeadsTable({
   onView,
   onEdit,
   onDelete,
+  selection,
 }) {
+  const allSelected = leads.length > 0 && selection?.count === leads.length;
   const columns = [
     "Lead ID",
     "Customer",
@@ -35,6 +37,21 @@ function LeadsTable({
         <table className="w-full min-w-[1200px] text-left">
           <thead className="bg-[#F3F0E7]">
             <tr>
+              {selection && (
+                <th scope="col" className="w-10 pl-4">
+                  <input
+                    type="checkbox"
+                    aria-label="Select all visible leads"
+                    checked={allSelected}
+                    disabled={!leads.length}
+                    ref={(checkbox) => {
+                      if (checkbox) checkbox.indeterminate = selection.count > 0 && !allSelected;
+                    }}
+                    onChange={(event) => selection.onChange(leads.map((lead) => lead._id), event.target.checked)}
+                    className="size-4 align-middle accent-[#A1844B]"
+                  />
+                </th>
+              )}
               {columns.map((column) => (
                 <th
                   key={column}
@@ -54,6 +71,17 @@ function LeadsTable({
                   onClick={() => onView?.(lead)}
                   className="cursor-pointer hover:bg-[#FAF9F6] transition-colors"
                 >
+                  {selection && (
+                    <td className="pl-4" onClick={(event) => event.stopPropagation()}>
+                      <input
+                        type="checkbox"
+                        aria-label={`Select ${lead.leadNumber || lead.customerName}`}
+                        checked={selection.ids.has(lead._id)}
+                        onChange={(event) => selection.onChange([lead._id], event.target.checked)}
+                        className="size-4 align-middle accent-[#A1844B]"
+                      />
+                    </td>
+                  )}
                   <td className="px-4 py-4 text-sm font-medium text-[#252525]">
                     {lead.leadNumber || "-"}
                   </td>
@@ -124,7 +152,7 @@ function LeadsTable({
             ) : (
               <tr>
                 <td
-                  colSpan={columns.length}
+                  colSpan={columns.length + Number(Boolean(selection))}
                   className="px-5 py-12 text-center"
                 >
                   <p className="text-sm font-medium text-[#555149]">

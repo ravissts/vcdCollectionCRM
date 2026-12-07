@@ -27,6 +27,12 @@ export const updateLead = async (id, leadData) => {
   });
 };
 
+export const bulkAssignLeads = (leadIds, assigneeId) =>
+  api("/leads/bulk-assignment", {
+    method: "PUT",
+    body: JSON.stringify({ leadIds, assigneeId }),
+  });
+
 // Delete lead
 export const deleteLead = async (id) => {
   return await api(`/leads/${id}`, {
