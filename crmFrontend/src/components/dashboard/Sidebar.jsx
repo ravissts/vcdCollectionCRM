@@ -6,18 +6,21 @@ import {
   ClipboardList,
   FileText,
 } from "lucide-react";
+import { useTranslation } from "react-i18next";
 
 function Sidebar({
   activePage = "Leads",
   onNavigate,
   user,
 }) {
+  const { t } = useTranslation();
   const isSalesExecutive = user?.role === "Sales Executive";
 
   const salesItems = isSalesExecutive
     ? [
         {
           name: "My Leads",
+          labelKey: "navigation.myLeads",
           page: "Leads",
           icon: Users,
         },
@@ -25,16 +28,19 @@ function Sidebar({
     : [
         {
           name: "Leads",
+          labelKey: "common.leads",
           page: "Leads",
           icon: Users,
         },
         {
           name: "Import Leads",
+          labelKey: "common.importLeads",
           page: "Import Leads",
           icon: Upload,
         },
         {
           name: "Sales Team",
+          labelKey: "common.salesTeam",
           page: "Sales Team",
           icon: Users,
         },
@@ -44,24 +50,31 @@ function Sidebar({
     ? [
         {
           name: "Follow-ups",
+          labelKey: "navigation.followUps",
+          page: "Follow-ups",
           icon: ClipboardList,
         },
         {
           name: "Quotations",
+          labelKey: "navigation.quotations",
           icon: FileText,
         },
       ]
     : [
         {
           name: "Dashboard",
+          labelKey: "common.dashboard",
           icon: LayoutDashboard,
         },
         {
           name: "Follow-ups",
+          labelKey: "navigation.followUps",
+          page: "Follow-ups",
           icon: ClipboardList,
         },
         {
           name: "Quotations",
+          labelKey: "navigation.quotations",
           icon: FileText,
         },
       ];
@@ -87,7 +100,7 @@ function Sidebar({
           }`}
       >
         <Icon size={18} strokeWidth={1.8} />
-        <span>{item.name}</span>
+        <span>{t(item.labelKey)}</span>
       </button>
     );
   };
@@ -103,10 +116,10 @@ function Sidebar({
 
         <div>
           <h1 className="text-[18px] font-bold tracking-tight text-white">
-            Interior CRM
+            {t("app.name")}
           </h1>
           <p className="text-[10px] text-[#858078]">
-            Sales Management
+            {t("navigation.salesManagement")}
           </p>
         </div>
       </div>
@@ -114,12 +127,13 @@ function Sidebar({
       {/* Sales */}
       <div className="mb-8">
         <p className="text-[11px] font-semibold tracking-[1.2px] text-[#858078] px-3 mb-3">
-          SALES
+          {t("navigation.sales")}
         </p>
 
         <div className="space-y-1">
           {isSalesExecutive && renderMenuItem({
             name: "Dashboard",
+            labelKey: "common.dashboard",
             page: "Dashboard",
             icon: LayoutDashboard,
           })}
@@ -128,15 +142,15 @@ function Sidebar({
         </div>
       </div>
 
-      {/* Coming Next */}
+      {/* Workspace */}
       <div>
         <p className="text-[11px] font-semibold tracking-[1.2px] text-[#858078] px-3 mb-3">
-          COMING NEXT
+          {t("navigation.workspace")}
         </p>
 
         <div className="space-y-1">
           {comingNextItems.map((item) =>
-            renderMenuItem(item, true)
+            renderMenuItem(item, !item.page)
           )}
         </div>
       </div>
@@ -144,7 +158,7 @@ function Sidebar({
       {/* Bottom */}
       <div className="mt-auto border-t border-[#302F2D] pt-4 px-3">
         <p className="text-[11px] text-[#77736D]">
-          Interior CRM © 2026
+          {t("navigation.copyright", { appName: t("app.name"), year: 2026 })}
         </p>
       </div>
 

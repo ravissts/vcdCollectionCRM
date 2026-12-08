@@ -1,5 +1,6 @@
 
 import { useState } from "react";
+import { useTranslation } from "react-i18next";
 
 import Sidebar from "./Sidebar";
 import Navbar from "./Navbar";
@@ -8,8 +9,18 @@ import Leads from "../../pages/Leads";
 import SalesTeam from "../../pages/SalesTeam";
 import ImportLeads from "../../pages/ImportLeads";
 import SalesExecutiveDashboard from "../../pages/SalesExecutiveDashboard";
+import FollowUps from "../../pages/FollowUps";
+
+const pageHeadingKeys = {
+  Dashboard: "common.dashboard",
+  Leads: "common.leads",
+  "Import Leads": "common.importLeads",
+  "Sales Team": "common.salesTeam",
+  "Follow-ups": "navigation.followUps",
+};
 
 function DashboardLayout({ user, onLogout }) {
+  const { t } = useTranslation();
   const isSalesExecutive = user?.role === "Sales Executive";
 
   const [activePage, setActivePage] = useState(
@@ -37,6 +48,9 @@ function DashboardLayout({ user, onLogout }) {
       case "Sales Team":
         return <SalesTeam />;
 
+      case "Follow-ups":
+        return <FollowUps user={user} />;
+
       default:
         return null;
     }
@@ -62,7 +76,7 @@ function DashboardLayout({ user, onLogout }) {
         }`}
       >
         <Navbar
-          activePage={activePage}
+          pageTitle={t(pageHeadingKeys[activePage] ?? "app.name")}
           user={user}
           onLogout={onLogout}
         />

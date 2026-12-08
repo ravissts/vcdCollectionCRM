@@ -19,6 +19,18 @@ export const getSingleLead = async (id) => {
   return await api(`/leads/${id}`);
 };
 
+export const getLeadActivities = (id, signal) =>
+  api(`/leads/${id}/activities`, { signal });
+
+export const getDrawerAssignees = (id, signal) =>
+  api(`/leads/${id}/drawer/assignees`, { signal });
+
+export const updateLeadFromDrawer = (id, changes) =>
+  api(`/leads/${id}/drawer`, {
+    method: "PUT",
+    body: JSON.stringify(changes),
+  });
+
 // Update lead
 export const updateLead = async (id, leadData) => {
   return await api(`/leads/${id}`, {

@@ -1,4 +1,5 @@
-
+import { leadDate, leadLocale, leadValueLabel } from "./leadDisplay";
+import { useTranslation } from "react-i18next";
 function LeadsTable({
   leads = [],
   onView,
@@ -6,18 +7,21 @@ function LeadsTable({
   onDelete,
   selection,
 }) {
+  const { t, i18n } = useTranslation();
+  const locale = leadLocale(i18n);
+  const number = new Intl.NumberFormat(locale, { maximumFractionDigits: 20 });
   const allSelected = leads.length > 0 && selection?.count === leads.length;
   const columns = [
-    "Lead ID",
-    "Customer",
-    "Mobile Number",
-    "Property Type",
-    "Project Type",
-    "Budget",
-    "Assigned Sales Person",
-    "Lead Status",
-    "Enquiry Date",
-    "Actions",
+    "leads.fields.leadNumber",
+    "leads.fields.customer",
+    "leads.fields.mobileNumber",
+    "leads.fields.propertyType",
+    "leads.fields.projectType",
+    "leads.budget",
+    "leads.fields.assignedSalesPerson",
+    "leads.fields.leadStatus",
+    "leads.fields.enquiryDate",
+    "common.actions",
   ];
 
   return (
@@ -25,10 +29,10 @@ function LeadsTable({
       {/* Table Header */}
       <div className="px-5 py-4 border-b border-[#E4E0D8]">
         <h2 className="text-base font-semibold text-[#252525]">
-          All Leads
+          {t("leads.all")}
         </h2>
         <p className="text-xs text-[#858078] mt-1">
-          View and manage your customer enquiries.
+          {t("leads.tableDescription")}
         </p>
       </div>
 
@@ -41,7 +45,7 @@ function LeadsTable({
                 <th scope="col" className="w-10 pl-4">
                   <input
                     type="checkbox"
-                    aria-label="Select all visible leads"
+                    aria-label={t("leads.selectAll")}
                     checked={allSelected}
                     disabled={!leads.length}
                     ref={(checkbox) => {
@@ -57,7 +61,7 @@ function LeadsTable({
                   key={column}
                   className="px-4 py-3 text-xs font-semibold text-[#555149] whitespace-nowrap"
                 >
-                  {column}
+                  {t(column)}
                 </th>
               ))}
             </tr>
@@ -75,7 +79,7 @@ function LeadsTable({
                     <td className="pl-4" onClick={(event) => event.stopPropagation()}>
                       <input
                         type="checkbox"
-                        aria-label={`Select ${lead.leadNumber || lead.customerName}`}
+                        aria-label={t("leads.selectRow", { lead: lead.leadNumber || lead.customerName })}
                         checked={selection.ids.has(lead._id)}
                         onChange={(event) => selection.onChange([lead._id], event.target.checked)}
                         className="size-4 align-middle accent-[#A1844B]"
@@ -95,7 +99,7 @@ function LeadsTable({
                   </td>
 
                   <td className="px-4 py-4 text-sm text-[#555149]">
-                    {lead.propertyType || "-"}
+                    {leadValueLabel(t, "propertyType", lead.propertyType) || "-"}
                   </td>
 
                   <td className="px-4 py-4 text-sm text-[#555149]">
@@ -103,7 +107,7 @@ function LeadsTable({
                   </td>
 
                   <td className="px-4 py-4 text-sm text-[#555149]">
-                    {lead.estimatedProjectBudget ?? "-"}
+                    {lead.estimatedProjectBudget == null ? "-" : number.format(lead.estimatedProjectBudget)}
                   </td>
 
                   <td className="px-4 py-4 text-sm text-[#555149]">
@@ -111,12 +115,12 @@ function LeadsTable({
                   </td>
 
                   <td className="px-4 py-4 text-sm text-[#555149]">
-                    {lead.leadStatus || "-"}
+                    {leadValueLabel(t, "leadStatus", lead.leadStatus) || "-"}
                   </td>
 
                   <td className="px-4 py-4 text-sm text-[#555149]">
                     {lead.enquiryDate
-                      ? new Date(lead.enquiryDate).toLocaleDateString("en-IN")
+                      ? leadDate(lead.enquiryDate, locale)
                       : "-"}
                   </td>
 
@@ -127,24 +131,28 @@ function LeadsTable({
                         onClick={() => onView?.(lead)}
                         className="text-[#555149] hover:text-[#A1844B]"
                       >
-                        View
+                        {t("common.view")}
                       </button>
 
-                      <button
-                        type="button"
-                        onClick={() => onEdit?.(lead)}
-                        className="text-[#555149] hover:text-[#A1844B]"
-                      >
-                        Edit
-                      </button>
+                      {onEdit && (
+                        <button
+                          type="button"
+                          onClick={() => onEdit(lead)}
+                          className="text-[#555149] hover:text-[#A1844B]"
+                        >
+                          {t("common.edit")}
+                        </button>
+                      )}
 
-                      <button
-                        type="button"
-                        onClick={() => onDelete?.(lead)}
-                        className="text-[#858078] hover:text-red-700"
-                      >
-                        Delete
-                      </button>
+                      {onDelete && (
+                        <button
+                          type="button"
+                          onClick={() => onDelete(lead)}
+                          className="text-[#858078] hover:text-red-700"
+                        >
+                          {t("common.delete")}
+                        </button>
+                      )}
                     </div>
                   </td>
                 </tr>
@@ -156,11 +164,11 @@ function LeadsTable({
                   className="px-5 py-12 text-center"
                 >
                   <p className="text-sm font-medium text-[#555149]">
-                    No leads available yet.
+                    {t("leads.empty")}
                   </p>
 
                   <p className="text-xs text-[#858078] mt-1">
-                    Your leads will appear here once added.
+                    {t("leads.emptyDescription")}
                   </p>
                 </td>
               </tr>

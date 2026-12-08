@@ -1,4 +1,5 @@
-
+import { leadErrorLabel, leadLocale, leadValueLabel } from "../components/leads/leadDisplay";
+import { useTranslation } from "react-i18next";
 import { useEffect, useState } from "react";
 
 import LeadsHeader from "../components/leads/LeadsHeader";
@@ -12,14 +13,17 @@ import {
   getAllLeads,
   createLead,
   updateLead,
+  updateLeadFromDrawer,
   bulkAssignLeads,
   deleteLead as deleteLeadAPI,
 } from "../services/leadService";
 
 function Leads({ user }) {
+  const { t, i18n } = useTranslation();
   const isSalesExecutive = user?.role === "Sales Executive";
   const canBulkAssign = user?.role === "Admin";
-  const canManageLeads = !isSalesExecutive;
+  const number = new Intl.NumberFormat(leadLocale(i18n));
+  const canManageLeads = user?.role === "Admin";
 
   const [leads, setLeads] = useState([]);
   const [showForm, setShowForm] = useState(false);
@@ -53,12 +57,12 @@ function Leads({ user }) {
   ];
 
   const budgetRanges = [
-    { label: "Under ₹5 Lakh", value: "under5" },
-    { label: "₹5–10 Lakh", value: "5to10" },
-    { label: "₹10–25 Lakh", value: "10to25" },
-    { label: "₹25–50 Lakh", value: "25to50" },
-    { label: "₹50 Lakh–1 Crore", value: "50to100" },
-    { label: "Above ₹1 Crore", value: "above100" },
+    { value: "under5" },
+    { value: "5to10" },
+    { value: "10to25" },
+    { value: "25to50" },
+    { value: "50to100" },
+    { value: "above100" },
   ];
 
   // Fetch Leads
@@ -70,7 +74,7 @@ function Leads({ user }) {
       const response = await getAllLeads();
       setLeads(response.data || []);
     } catch (error) {
-      setError(error.message || "Unable to fetch leads");
+      setError({ message: error.message, fallback: "leads.errors.fetch" });
     } finally {
       setLoading(false);
     }
@@ -198,13 +202,12 @@ function Leads({ user }) {
       setSelectedIds(new Set());
       setBulkAssignmentIds(null);
 
-      setAssignmentMessage(
-        `${data.assignedCount} ${
-          data.assignedCount === 1 ? "lead" : "leads"
-        } assigned to ${data.assignedSalesPerson.name}.`
-      );
+      setAssignmentMessage({
+        count: data.assignedCount,
+        name: data.assignedSalesPerson.name,
+      });
     } catch (error) {
-      setError(error.message || "Unable to assign leads");
+      setError({ message: error.message, fallback: "leads.errors.assign" });
     }
   };
 
@@ -284,7 +287,7 @@ function Leads({ user }) {
       setShowForm(false);
       setSelectedLead(null);
     } catch (error) {
-      setError(error.message || "Unable to save lead");
+      setError({ message: error.message, fallback: "leads.errors.save" });
     } finally {
       setSaving(false);
     }
@@ -299,6 +302,8 @@ function Leads({ user }) {
       setViewLead(lead);
       return;
     }
+
+    if (!canManageLeads) return;
 
     setViewLead(null);
     setSelectedLead(lead);
@@ -322,7 +327,7 @@ function Leads({ user }) {
 
       await fetchLeads();
     } catch (error) {
-      setError(error.message || "Unable to delete lead");
+      setError({ message: error.message, fallback: "leads.errors.delete" });
     }
   };
 
@@ -332,9 +337,15 @@ function Leads({ user }) {
   };
 
   // Update Lead from LeadView
-  const handleUpdateViewedLead = async (id, changes) => {
+  const handleUpdateViewedLead = async (id, changes, saveLead = updateLeadFromDrawer) => {
     try {
-      const { data } = await updateLead(id, changes);
+      const { data } = await saveLead(id, changes);
+
+      if (isSalesExecutive && changes.assignedSalesPerson && changes.assignedSalesPerson !== user.id) {
+        setLeads((current) => current.filter((lead) => lead._id !== id));
+        setViewLead((current) => current?._id === id ? null : current);
+        return data;
+      }
 
       setLeads((current) =>
         current.map((lead) =>
@@ -348,7 +359,7 @@ function Leads({ user }) {
 
       return data;
     } catch (error) {
-      setError(error.message || "Unable to update lead");
+      setError({ message: error.message, fallback: "leads.errors.update" });
       throw error;
     }
   };
@@ -374,7 +385,7 @@ function Leads({ user }) {
 
       {error && (
         <div className="rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">
-          {error}
+          {leadErrorLabel(t, error)}
         </div>
       )}
 
@@ -384,20 +395,20 @@ function Leads({ user }) {
           {isSalesExecutive ? (
             <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
               {[
-                { label: "My Leads", value: totalLeads },
-                { label: "New Leads", value: newLeads },
-                { label: "Won Leads", value: wonLeads },
-                { label: "Lost Leads", value: lostLeads },
+                { label: "navigation.myLeads", value: totalLeads },
+                { label: "dashboard.newLeads", value: newLeads },
+                { label: "leads.won", value: wonLeads },
+                { label: "leads.lost", value: lostLeads },
               ].map((item) => (
                 <div
                   key={item.label}
                   className="bg-white border border-[#E4E0D8] rounded-lg px-4 py-3"
                 >
                   <p className="text-xs text-[#858078]">
-                    {item.label}
+                    {t(item.label)}
                   </p>
                   <h3 className="text-xl font-semibold text-[#252525] mt-1">
-                    {item.value}
+                    {number.format(item.value)}
                   </h3>
                 </div>
               ))}
@@ -405,30 +416,30 @@ function Leads({ user }) {
           ) : (
             <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
               <div className="bg-white border border-[#E4E0D8] rounded-lg px-4 py-3">
-                <p className="text-xs text-[#858078]">Total Leads</p>
+                <p className="text-xs text-[#858078]">{t("leads.total")}</p>
                 <h3 className="text-xl font-semibold text-[#252525] mt-1">
-                  {totalLeads}
+                  {number.format(totalLeads)}
                 </h3>
               </div>
 
               <div className="bg-white border border-[#E4E0D8] rounded-lg px-4 py-3">
-                <p className="text-xs text-[#858078]">Active Leads</p>
+                <p className="text-xs text-[#858078]">{t("leads.active")}</p>
                 <h3 className="text-xl font-semibold text-[#252525] mt-1">
-                  {activeLeads}
+                  {number.format(activeLeads)}
                 </h3>
               </div>
 
               <div className="bg-white border border-[#E4E0D8] rounded-lg px-4 py-3">
-                <p className="text-xs text-[#858078]">High Priority</p>
+                <p className="text-xs text-[#858078]">{t("leads.highPriority")}</p>
                 <h3 className="text-xl font-semibold text-[#252525] mt-1">
-                  {highPriorityLeads}
+                  {number.format(highPriorityLeads)}
                 </h3>
               </div>
 
               <div className="bg-white border border-[#E4E0D8] rounded-lg px-4 py-3">
-                <p className="text-xs text-[#858078]">Unassigned Leads</p>
+                <p className="text-xs text-[#858078]">{t("leads.unassigned")}</p>
                 <h3 className="text-xl font-semibold text-[#252525] mt-1">
-                  {unassignedLeads}
+                  {number.format(unassignedLeads)}
                 </h3>
               </div>
             </div>
@@ -443,7 +454,7 @@ function Leads({ user }) {
                 onClick={handleClearFilters}
                 className={filterButtonClass(!hasActiveFilters)}
               >
-                All Leads
+                {t("leads.all")}
               </button>
 
               <button
@@ -454,7 +465,7 @@ function Leads({ user }) {
                 }}
                 className={filterButtonClass(priorityFilter === "High")}
               >
-                High Priority
+                {t("leads.highPriority")}
               </button>
 
               <button
@@ -465,7 +476,7 @@ function Leads({ user }) {
                 }}
                 className={filterButtonClass(statusFilter === "New")}
               >
-                New Leads
+                {t("dashboard.newLeads")}
               </button>
 
               <button
@@ -476,7 +487,7 @@ function Leads({ user }) {
                 }}
                 className={filterButtonClass(statusFilter === "Follow-up")}
               >
-                Follow-up
+                {t("leads.statuses.followup")}
               </button>
 
               <button
@@ -487,12 +498,12 @@ function Leads({ user }) {
                 }}
                 className={filterButtonClass(statusFilter === "Converted")}
               >
-                Converted
+                {t("leads.statuses.converted")}
               </button>
 
               <div className="ml-auto flex items-center gap-2 flex-wrap">
                 <span className="text-xs text-[#858078] whitespace-nowrap">
-                  {filteredLeads.length} of {totalLeads}
+                  {t("leads.visibleCount", { shown: number.format(filteredLeads.length), total: number.format(totalLeads) })}
                 </span>
 
                 {hasActiveFilters && (
@@ -501,7 +512,7 @@ function Leads({ user }) {
                     onClick={handleClearFilters}
                     className="text-xs font-medium text-[#A1844B] hover:text-[#80683D]"
                   >
-                    Clear
+                    {t("common.clear")}
                   </button>
                 )}
 
@@ -511,7 +522,7 @@ function Leads({ user }) {
                       className="text-xs text-[#555149]"
                       aria-live="polite"
                     >
-                      {visibleSelectedIds.length} selected
+                      {t("leads.selectedCount", { formattedCount: number.format(visibleSelectedIds.length) })}
                     </span>
 
                     <button
@@ -522,7 +533,7 @@ function Leads({ user }) {
                       }
                       className="rounded-md bg-[#24231F] px-3 py-1.5 text-xs font-medium text-white disabled:opacity-50"
                     >
-                      Assign Leads
+                      {t("leads.assign")}
                     </button>
                   </>
                 )}
@@ -535,7 +546,7 @@ function Leads({ user }) {
                 type="text"
                 value={searchTerm}
                 onChange={(e) => setSearchTerm(e.target.value)}
-                placeholder="Search lead, customer, mobile..."
+                placeholder={t("leads.filters.search")}
                 className="h-8 w-full sm:w-56 rounded-md border border-[#E4E0D8] bg-white px-3 text-xs text-[#252525] outline-none placeholder:text-[#A6A198] focus:border-[#B99550]"
               />
 
@@ -544,10 +555,10 @@ function Leads({ user }) {
                 onChange={(e) => setPropertyFilter(e.target.value)}
                 className={selectClass}
               >
-                <option value="All">All Properties</option>
+                <option value="All">{t("leads.filters.properties")}</option>
                 {propertyTypes.map((type) => (
                   <option key={type} value={type}>
-                    {type}
+                    {leadValueLabel(t, "propertyType", type)}
                   </option>
                 ))}
               </select>
@@ -557,7 +568,7 @@ function Leads({ user }) {
                 onChange={(e) => setProjectFilter(e.target.value)}
                 className={selectClass}
               >
-                <option value="All">All Projects</option>
+                <option value="All">{t("leads.filters.projects")}</option>
                 {getUniqueOptions("projectType").map((type) => (
                   <option key={type} value={type}>
                     {type}
@@ -570,10 +581,10 @@ function Leads({ user }) {
                 onChange={(e) => setStatusFilter(e.target.value)}
                 className={selectClass}
               >
-                <option value="All">All Statuses</option>
+                <option value="All">{t("leads.filters.statuses")}</option>
                 {getUniqueOptions("leadStatus").map((status) => (
                   <option key={status} value={status}>
-                    {status}
+                    {leadValueLabel(t, "leadStatus", status)}
                   </option>
                 ))}
               </select>
@@ -583,10 +594,10 @@ function Leads({ user }) {
                 onChange={(e) => setPriorityFilter(e.target.value)}
                 className={selectClass}
               >
-                <option value="All">All Priorities</option>
+                <option value="All">{t("leads.filters.priorities")}</option>
                 {getUniqueOptions("leadPriority").map((priority) => (
                   <option key={priority} value={priority}>
-                    {priority}
+                    {leadValueLabel(t, "leadPriority", priority)}
                   </option>
                 ))}
               </select>
@@ -596,7 +607,7 @@ function Leads({ user }) {
                 onChange={(e) => setSourceFilter(e.target.value)}
                 className={selectClass}
               >
-                <option value="All">All Sources</option>
+                <option value="All">{t("leads.filters.sources")}</option>
                 {getUniqueOptions("leadSource").map((source) => (
                   <option key={source} value={source}>
                     {source}
@@ -609,10 +620,10 @@ function Leads({ user }) {
                 onChange={(e) => setBudgetFilter(e.target.value)}
                 className={selectClass}
               >
-                <option value="All">All Budgets</option>
+                <option value="All">{t("leads.filters.budgets")}</option>
                 {budgetRanges.map((range) => (
                   <option key={range.value} value={range.value}>
-                    {range.label}
+                    {t("leads.budgets." + range.value)}
                   </option>
                 ))}
               </select>
@@ -625,19 +636,22 @@ function Leads({ user }) {
               role="status"
               className="rounded-lg border border-[#E4E0D8] bg-white px-4 py-2 text-sm text-[#555149]"
             >
-              {assignmentMessage}
+              {t("leads.assigned", {
+                ...assignmentMessage,
+                formattedCount: number.format(assignmentMessage.count),
+              })}
             </p>
           )}
 
           {loading ? (
             <div className="rounded-lg border border-[#E4E0D8] bg-white p-8 text-center text-sm text-[#858078]">
-              Loading leads...
+              {t("leads.loading")}
             </div>
           ) : (
             <LeadsTable
               leads={filteredLeads}
               onView={handleViewLead}
-              onEdit={handleEditLead}
+              onEdit={canManageLeads || isSalesExecutive ? handleEditLead : undefined}
               onDelete={canManageLeads ? setDeleteLead : undefined}
               isSalesExecutive={isSalesExecutive}
               selection={
@@ -676,6 +690,9 @@ function Leads({ user }) {
           user={user}
           onClose={() => setViewLead(null)}
           onUpdate={handleUpdateViewedLead}
+          onUpdateRequirements={(id, requirements) =>
+            handleUpdateViewedLead(id, { requirements }, updateLead)
+          }
           statuses={getUniqueOptions("leadStatus")}
         />
       )}

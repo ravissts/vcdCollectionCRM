@@ -1,5 +1,7 @@
-
+import { leadValueLabel } from "./leadDisplay";
+import { useTranslation } from "react-i18next";
 function LeadForm({ initialData, onSubmit, onCancel, saving = false }) {
+  const { t } = useTranslation();
   const inputClass =
     "w-full px-3 py-2.5 text-sm text-[#252525] bg-white border border-[#E4E0D8] rounded-lg outline-none focus:border-[#B99550] transition-colors";
 
@@ -52,13 +54,11 @@ function LeadForm({ initialData, onSubmit, onCancel, saving = false }) {
     >
       <div className="px-6 py-5 border-b border-[#E4E0D8]">
         <h2 className="text-lg font-semibold text-[#252525]">
-          {initialData ? "Edit Lead" : "Add New Lead"}
+          {t(initialData ? "leadForm.edit" : "leadForm.add")}
         </h2>
 
         <p className="text-sm text-[#858078] mt-1">
-          {initialData
-            ? "Update customer and project details."
-            : "Enter customer and project details."}
+          {t(initialData ? "leadForm.editDescription" : "leadForm.addDescription")}
         </p>
       </div>
 
@@ -66,63 +66,63 @@ function LeadForm({ initialData, onSubmit, onCancel, saving = false }) {
         {/* Customer Information */}
         <section>
           <h3 className="text-sm font-semibold text-[#252525] mb-4">
-            Customer Information
+            {t("leads.sections.customer")}
           </h3>
 
           <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-5">
             <div>
-              <label className={labelClass}>Customer Name *</label>
+              <label className={labelClass}>{t("leads.fields.customerName")} *</label>
               <input
                 name="customerName"
                 type="text"
                 defaultValue={initialData?.customerName || ""}
-                placeholder="Enter customer name"
+                placeholder={t("leadForm.placeholders.customerName")}
                 className={inputClass}
                 required
               />
             </div>
 
             <div>
-              <label className={labelClass}>Mobile Number *</label>
+              <label className={labelClass}>{t("leads.fields.mobileNumber")} *</label>
               <input
                 name="mobileNumber"
                 type="tel"
                 defaultValue={initialData?.mobileNumber || ""}
-                placeholder="Enter mobile number"
+                placeholder={t("leadForm.placeholders.mobileNumber")}
                 className={inputClass}
                 required
               />
             </div>
 
             <div>
-              <label className={labelClass}>Email Address</label>
+              <label className={labelClass}>{t("leads.fields.emailAddress")}</label>
               <input
                 name="emailAddress"
                 type="email"
                 defaultValue={initialData?.emailAddress || ""}
-                placeholder="Enter email address"
+                placeholder={t("leadForm.placeholders.emailAddress")}
                 className={inputClass}
               />
             </div>
 
             <div>
-              <label className={labelClass}>Alternate Contact Number</label>
+              <label className={labelClass}>{t("leads.fields.alternateContactNumber")}</label>
               <input
                 name="alternateContactNumber"
                 type="tel"
                 defaultValue={initialData?.alternateContactNumber || ""}
-                placeholder="Enter alternate number"
+                placeholder={t("leadForm.placeholders.alternateContactNumber")}
                 className={inputClass}
               />
             </div>
 
             <div>
-              <label className={labelClass}>Location / City</label>
+              <label className={labelClass}>{t("leads.fields.city")}</label>
               <input
                 name="city"
                 type="text"
                 defaultValue={initialData?.city || ""}
-                placeholder="Enter city"
+                placeholder={t("leadForm.placeholders.city")}
                 className={inputClass}
               />
             </div>
@@ -132,18 +132,18 @@ function LeadForm({ initialData, onSubmit, onCancel, saving = false }) {
         {/* Project Information */}
         <section>
           <h3 className="text-sm font-semibold text-[#252525] mb-4">
-            Project Information
+            {t("leads.sections.project")}
           </h3>
 
           <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-5">
             <div>
-              <label className={labelClass}>Property Type</label>
+              <label className={labelClass}>{t("leads.fields.propertyType")}</label>
               <select
                 name="propertyType"
                 defaultValue={initialData?.propertyType || ""}
                 className={inputClass}
               >
-                <option value="">Select property type</option>
+                <option value="">{t("leadForm.selectProperty")}</option>
                 {[
                   "Residential",
                   "Commercial",
@@ -153,37 +153,37 @@ function LeadForm({ initialData, onSubmit, onCancel, saving = false }) {
                   "Other",
                 ].map((type) => (
                   <option key={type} value={type}>
-                    {type}
+                    {leadValueLabel(t, "propertyType", type)}
                   </option>
                 ))}
               </select>
             </div>
 
             <div>
-              <label className={labelClass}>Project Type</label>
+              <label className={labelClass}>{t("leads.fields.projectType")}</label>
               <input
                 name="projectType"
                 type="text"
                 defaultValue={initialData?.projectType || ""}
-                placeholder="Enter project type"
+                placeholder={t("leadForm.placeholders.projectType")}
                 className={inputClass}
               />
             </div>
 
             <div>
-              <label className={labelClass}>Estimated Project Budget</label>
+              <label className={labelClass}>{t("leads.fields.estimatedProjectBudget")}</label>
               <input
                 name="estimatedProjectBudget"
                 type="number"
                 min="0"
                 defaultValue={initialData?.estimatedProjectBudget ?? ""}
-                placeholder="Enter estimated budget"
+                placeholder={t("leadForm.placeholders.estimatedProjectBudget")}
                 className={inputClass}
               />
             </div>
 
             <div>
-              <label className={labelClass}>Expected Start Date</label>
+              <label className={labelClass}>{t("leads.fields.expectedStartDate")}</label>
               <input
                 name="expectedStartDate"
                 type="date"
@@ -195,13 +195,13 @@ function LeadForm({ initialData, onSubmit, onCancel, saving = false }) {
 
           <div className="mt-5">
             <label className={labelClass}>
-              Requirement / Description
+              {t("leads.fields.requirementDescription")}
             </label>
             <textarea
               name="requirementDescription"
               rows="4"
               defaultValue={initialData?.requirementDescription || ""}
-              placeholder="Describe customer project requirements..."
+              placeholder={t("leadForm.placeholders.requirementDescription")}
               className={`${inputClass} resize-y`}
             />
           </div>
@@ -210,59 +210,79 @@ function LeadForm({ initialData, onSubmit, onCancel, saving = false }) {
         {/* Lead Information */}
         <section>
           <h3 className="text-sm font-semibold text-[#252525] mb-4">
-            Lead Information
+            {t("leads.sections.lead")}
           </h3>
 
           <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-5">
             <div>
-              <label className={labelClass}>Lead Source</label>
-              <input
-                name="leadSource"
-                type="text"
-                defaultValue={initialData?.leadSource || ""}
-                placeholder="Enter lead source"
-                className={inputClass}
-              />
+              <label htmlFor="lead-form-source" className={labelClass}>{t("leads.fields.leadSource")}</label>
+              {initialData ? (
+                <input
+                  id="lead-form-source"
+                  name="leadSource"
+                  type="text"
+                  defaultValue={initialData.leadSource || ""}
+                  placeholder={t("leadForm.placeholders.leadSource")}
+                  className={inputClass}
+                />
+              ) : (
+                <select id="lead-form-source" name="leadSource" defaultValue="" className={inputClass}>
+                  <option value="">{t("leadForm.selectLeadSource")}</option>
+                  {["Website", "Facebook", "Insta", "Other"].map((source) => (
+                    <option key={source} value={source}>{t(`leadForm.sources.${source}`)}</option>
+                  ))}
+                </select>
+              )}
             </div>
 
             <div>
-              <label className={labelClass}>Lead Priority</label>
-              <input
-                name="leadPriority"
-                type="text"
-                defaultValue={initialData?.leadPriority || ""}
-                placeholder="Enter lead priority"
-                className={inputClass}
-              />
+              <label htmlFor="lead-form-priority" className={labelClass}>{t("leads.fields.leadPriority")}</label>
+              {initialData ? (
+                <input
+                  id="lead-form-priority"
+                  name="leadPriority"
+                  type="text"
+                  defaultValue={initialData.leadPriority || ""}
+                  placeholder={t("leadForm.placeholders.leadPriority")}
+                  className={inputClass}
+                />
+              ) : (
+                <select id="lead-form-priority" name="leadPriority" defaultValue="" className={inputClass}>
+                  <option value="">{t("leadForm.selectLeadPriority")}</option>
+                  {["Hot", "Cold", "Casual"].map((priority) => (
+                    <option key={priority} value={priority}>{leadValueLabel(t, "leadPriority", priority)}</option>
+                  ))}
+                </select>
+              )}
             </div>
 
             <div>
-              <label className={labelClass}>Assigned Sales Person</label>
+              <label className={labelClass}>{t("leads.fields.assignedSalesPerson")}</label>
               <input
                 name="assignedSalesPerson"
                 type="text"
                 defaultValue={assignedSalesPerson}
-                placeholder="Leave blank for now"
+                placeholder={t("leadForm.placeholders.assignedSalesPerson")}
                 className={inputClass}
               />
               <p className="text-xs text-[#858078] mt-1">
-                Leave blank until salesperson selection is configured.
+                {t("leadForm.unconfiguredAssignee")}
               </p>
             </div>
 
             <div>
-              <label className={labelClass}>Lead Status</label>
+              <label className={labelClass}>{t("leads.fields.leadStatus")}</label>
               <input
                 name="leadStatus"
                 type="text"
                 defaultValue={initialData?.leadStatus || ""}
-                placeholder="Enter lead status"
+                placeholder={t("leadForm.placeholders.leadStatus")}
                 className={inputClass}
               />
             </div>
 
             <div>
-              <label className={labelClass}>Date of Enquiry</label>
+              <label className={labelClass}>{t("leads.fields.enquiryDate")}</label>
               <input
                 name="enquiryDate"
                 type="date"
@@ -273,12 +293,12 @@ function LeadForm({ initialData, onSubmit, onCancel, saving = false }) {
           </div>
 
           <div className="mt-5">
-            <label className={labelClass}>Remarks / Notes</label>
+            <label className={labelClass}>{t("leads.fields.remarks")}</label>
             <textarea
               name="remarks"
               rows="3"
               defaultValue={initialData?.remarks || ""}
-              placeholder="Enter remarks or additional notes..."
+              placeholder={t("leadForm.placeholders.remarks")}
               className={`${inputClass} resize-y`}
             />
           </div>
@@ -293,7 +313,7 @@ function LeadForm({ initialData, onSubmit, onCancel, saving = false }) {
           disabled={saving}
           className="px-5 py-2.5 text-sm font-medium text-[#555149] border border-[#E4E0D8] rounded-lg hover:bg-[#F3F0E7] disabled:opacity-50"
         >
-          Cancel
+          {t("common.cancel")}
         </button>
 
         <button
@@ -301,11 +321,7 @@ function LeadForm({ initialData, onSubmit, onCancel, saving = false }) {
           disabled={saving}
           className="px-5 py-2.5 text-sm font-medium text-white bg-[#24231F] rounded-lg hover:bg-[#302F2D] disabled:opacity-50"
         >
-          {saving
-            ? "Saving..."
-            : initialData
-              ? "Update Lead"
-              : "Save Lead"}
+          {t(saving ? "common.saving" : initialData ? "leadForm.update" : "leadForm.save")}
         </button>
       </div>
     </form>

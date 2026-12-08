@@ -9,6 +9,7 @@ const authRoutes = require("./routes/authRoutes");
 const leadRoutes = require("./routes/leadRoutes");
 const leadImportRoutes = require("./routes/leadImportRoutes");
 const userRoutes = require("./routes/userRoutes");
+const followUpRoutes = require("./routes/followUpRoutes");
 
 // Middleware
 app.use(cors());
@@ -27,5 +28,5 @@ app.use("/api/auth", authRoutes);
 app.use("/api/leads/import", leadImportRoutes);
 app.use("/api/leads", leadRoutes);
 app.use("/api/users", userRoutes);
-
+app.use("/api/follow-ups", followUpRoutes);
 module.exports = app;

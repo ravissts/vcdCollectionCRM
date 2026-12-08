@@ -1,8 +1,10 @@
 
 import { useEffect, useState } from "react";
+import { useTranslation } from "react-i18next";
 import { getAllLeads } from "../services/leadService";
 
 function SalesExecutiveDashboard({ user, onNavigate }) {
+  const { t } = useTranslation();
   const [leads, setLeads] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
@@ -12,8 +14,8 @@ function SalesExecutiveDashboard({ user, onNavigate }) {
       try {
         const response = await getAllLeads();
         setLeads(response.data || []);
-      } catch (err) {
-        setError(err.message || "Unable to load dashboard");
+      } catch {
+        setError("dashboard.loadError");
       } finally {
         setLoading(false);
       }
@@ -36,44 +38,44 @@ function SalesExecutiveDashboard({ user, onNavigate }) {
 
   const cards = [
     {
-      title: "My Leads",
+      title: "navigation.myLeads",
       value: leads.length,
-      description: "All assigned leads",
+      description: "dashboard.assignedLeads",
       action: true,
     },
     {
-      title: "New Leads",
+      title: "dashboard.newLeads",
       value: newLeads,
-      description: "Recently assigned leads",
+      description: "dashboard.recentlyAssigned",
     },
     {
-      title: "Today's Follow-ups",
+      title: "dashboard.todaysFollowUps",
       value: "—",
-      description: "Follow-up module coming soon",
+      description: "dashboard.followUpsComingSoon",
       comingSoon: true,
     },
     {
-      title: "Upcoming Follow-ups",
+      title: "dashboard.upcomingFollowUps",
       value: "—",
-      description: "Follow-up module coming soon",
+      description: "dashboard.followUpsComingSoon",
       comingSoon: true,
     },
     {
-      title: "Pending Quotations",
+      title: "dashboard.pendingQuotations",
       value: "—",
-      description: "Quotation module coming soon",
+      description: "dashboard.quotationsComingSoon",
       comingSoon: true,
     },
     {
-      title: "Approved Quotations",
+      title: "dashboard.approvedQuotations",
       value: "—",
-      description: "Quotation module coming soon",
+      description: "dashboard.quotationsComingSoon",
       comingSoon: true,
     },
     {
-      title: "Won / Lost Leads",
+      title: "dashboard.wonLostLeads",
       value: `${wonLeads} / ${lostLeads}`,
-      description: "Lead conversion summary",
+      description: "dashboard.conversionSummary",
     },
   ];
 
@@ -82,17 +84,17 @@ function SalesExecutiveDashboard({ user, onNavigate }) {
       {/* Dashboard Heading */}
       <div>
         <h1 className="text-xl font-semibold text-[#252525]">
-          Welcome, {user?.name || "Sales Executive"}
+          {t("dashboard.welcome", { name: user?.name || t("roles.Sales Executive") })}
         </h1>
 
         <p className="text-sm text-[#858078] mt-1">
-          Here's an overview of your sales activities.
+          {t("dashboard.intro")}
         </p>
       </div>
 
       {error && (
         <div className="rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">
-          {error}
+          {t(error)}
         </div>
       )}
 
@@ -105,12 +107,12 @@ function SalesExecutiveDashboard({ user, onNavigate }) {
           >
             <div className="flex items-start justify-between gap-2">
               <p className="text-sm font-medium text-[#555149]">
-                {card.title}
+                {t(card.title)}
               </p>
 
               {card.comingSoon && (
                 <span className="text-[10px] rounded-full bg-[#F3F0E7] px-2 py-1 text-[#858078] whitespace-nowrap">
-                  Coming Soon
+                  {t("dashboard.comingSoon")}
                 </span>
               )}
             </div>
@@ -120,7 +122,7 @@ function SalesExecutiveDashboard({ user, onNavigate }) {
             </h2>
 
             <p className="text-xs text-[#858078] mt-1">
-              {card.description}
+              {t(card.description)}
             </p>
 
             {card.action && (
@@ -129,7 +131,7 @@ function SalesExecutiveDashboard({ user, onNavigate }) {
                 onClick={() => onNavigate("Leads")}
                 className="mt-3 text-xs font-medium text-[#A1844B] hover:text-[#80683D]"
               >
-                View My Leads →
+                {t("dashboard.viewMyLeads")}
               </button>
             )}
           </div>
@@ -139,12 +141,11 @@ function SalesExecutiveDashboard({ user, onNavigate }) {
       {/* Quick Action */}
       <div className="bg-white border border-[#E4E0D8] rounded-lg p-4">
         <h3 className="text-sm font-semibold text-[#252525]">
-          Quick Actions
+          {t("dashboard.quickActions")}
         </h3>
 
         <p className="text-xs text-[#858078] mt-1">
-          Open your assigned leads to manage customer requirements and
-          update lead progress.
+          {t("dashboard.quickActionsDescription")}
         </p>
 
         <button
@@ -152,7 +153,7 @@ function SalesExecutiveDashboard({ user, onNavigate }) {
           onClick={() => onNavigate("Leads")}
           className="mt-4 rounded-md bg-[#24231F] px-4 py-2 text-xs font-medium text-white hover:bg-[#3A3934]"
         >
-          Go to My Leads
+          {t("dashboard.goToMyLeads")}
         </button>
       </div>
     </div>
