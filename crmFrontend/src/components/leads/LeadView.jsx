@@ -1,8 +1,9 @@
-
+import { useTranslation } from "react-i18next";
+import { leadDate, leadErrorLabel, leadFieldLabel, leadLocale, leadValueLabel } from "./leadDisplay";
 import { useEffect, useRef, useState } from "react";
 import { X } from "lucide-react";
-import { getLeadAssignees } from "../../services/userService";
-import LeadRequirementsForm from "./LeadRequirementsForm";
+import { getDrawerAssignees, getLeadActivities } from "../../services/leadService";
+import LeadRequirementsForm, { LeadRequirementsReadOnly } from "./LeadRequirementsForm";
 
 const tabs = ["Overview", "Requirements", "Activity"];
 
@@ -14,19 +15,10 @@ const standardStatuses = [
   "Closed",
 ];
 
-const date = (value) =>
-  value ? new Date(value).toLocaleDateString("en-IN") : "";
-
 const formatDateInput = (value) => {
   if (!value) return "";
   return String(value).slice(0, 10);
 };
-
-const currency = new Intl.NumberFormat("en-IN", {
-  style: "currency",
-  currency: "INR",
-  maximumFractionDigits: 2,
-});
 
 const input =
   "mt-1.5 w-full rounded-lg border border-[#E4E0D8] bg-white px-3 py-2 text-sm text-[#252525] outline-none focus:border-[#B99550] disabled:opacity-60";
@@ -36,18 +28,22 @@ const primary =
 
 function LeadOverview({
   lead,
-  statuses,
-  salesPeople,
-  directoryError,
+  statuses = [],
   saving,
-  save,
-  assignedId,
-  selectedAssignee,
-  setSelectedAssignee,
-  isSalesExecutive,
+  canEdit,
   overviewDraft,
   setOverviewDraft,
+  assignees,
+  assigneeError,
+  onRetryAssignees,
 }) {
+  const { t, i18n } = useTranslation();
+  const locale = leadLocale(i18n);
+  const currency = new Intl.NumberFormat(locale, {
+    style: "currency",
+    currency: "INR",
+    maximumFractionDigits: 2,
+  });
   const statusOptions = [
     ...new Set(
       [...standardStatuses, ...statuses, lead.leadStatus].filter(Boolean)
@@ -63,36 +59,36 @@ function LeadOverview({
 
   const sections = [
     [
-      "Customer Information",
+      "leads.sections.customer",
       [
-        ["Mobile Number", lead.mobileNumber],
-        ["Email Address", lead.emailAddress],
-        ["Alternate Contact", lead.alternateContactNumber],
-        ["Location / City", lead.city],
+        ["leads.fields.mobileNumber", lead.mobileNumber],
+        ["leads.fields.emailAddress", lead.emailAddress],
+        ["leads.fields.alternateContactNumber", lead.alternateContactNumber],
+        ["leads.fields.city", lead.city],
       ],
     ],
     [
-      "Project Information",
+      "leads.sections.project",
       [
-        ["Property Type", lead.propertyType],
-        ["Project Type", lead.projectType],
+        ["leads.fields.propertyType", leadValueLabel(t, "propertyType", lead.propertyType)],
+        ["leads.fields.projectType", lead.projectType],
         [
-          "Estimated Budget",
+          "leads.fields.estimatedProjectBudget",
           lead.estimatedProjectBudget != null
             ? currency.format(lead.estimatedProjectBudget)
             : "",
         ],
-        ["Expected Start Date", date(lead.expectedStartDate)],
-        ["Requirement / Description", lead.requirementDescription],
+        ["leads.fields.expectedStartDate", leadDate(lead.expectedStartDate, locale)],
+        ["leads.fields.requirementDescription", lead.requirementDescription],
       ],
     ],
     [
-      "Lead Information",
+      "leads.sections.lead",
       [
-        ["Lead Source", lead.leadSource],
-        ["Lead Priority", lead.leadPriority],
-        ["Date of Enquiry", date(lead.enquiryDate)],
-        ["Remarks / Notes", lead.remarks],
+        ["leads.fields.leadSource", lead.leadSource],
+        ["leads.fields.leadPriority", leadValueLabel(t, "leadPriority", lead.leadPriority)],
+        ["leads.fields.enquiryDate", leadDate(lead.enquiryDate, locale)],
+        ["leads.fields.remarks", lead.remarks],
       ],
     ],
   ];
@@ -100,86 +96,64 @@ function LeadOverview({
   return (
     <div className="space-y-5">
       <div className="grid gap-3 rounded-lg border border-[#E4E0D8] bg-[#FAF9F6] p-3 sm:grid-cols-2">
-        <label className="text-xs font-medium text-[#555149]">
-          Lead Status
-
-          <select
-            className={input}
-            value={
-              isSalesExecutive
-                ? overviewDraft.leadStatus
-                : lead.leadStatus || ""
-            }
-            disabled={saving}
-            onChange={(event) =>
-              isSalesExecutive
-                ? updateDraft("leadStatus", event.target.value)
-                : save(
-                    { leadStatus: event.target.value },
-                    "Lead status updated."
-                  )
-            }
-          >
-            <option value="">No status</option>
-
-            {statusOptions.map((status) => (
-              <option key={status} value={status}>
-                {status}
-              </option>
-            ))}
-          </select>
-        </label>
-
-        {!isSalesExecutive && (
-          <div className="text-xs font-medium text-[#555149]">
-            <label htmlFor="lead-assigned-to">Assigned To</label>
-
-            <select
-              id="lead-assigned-to"
-              className={input}
-              value={selectedAssignee}
-              disabled={saving || !salesPeople}
-              onChange={(event) =>
-                setSelectedAssignee(event.target.value)
-              }
-            >
-              <option value="">Unassigned</option>
-
-              {assignedId &&
-                !salesPeople?.some(
-                  (person) => person._id === assignedId
-                ) && (
-                  <option value={assignedId}>
-                    {lead.assignedSalesPerson?.name || assignedId}
+        {canEdit ? (
+          <>
+            <label className="block text-xs font-medium text-[#555149]">
+              {t("leads.fields.leadStatus")}
+              <select
+                name="leadStatus"
+                className={input}
+                value={overviewDraft.leadStatus}
+                disabled={saving}
+                onChange={(event) => updateDraft("leadStatus", event.target.value)}
+              >
+                <option value="">{t("leadDrawer.noStatus")}</option>
+                {statusOptions.map((status) => (
+                  <option key={status} value={status}>{leadValueLabel(t, "leadStatus", status)}</option>
+                ))}
+              </select>
+            </label>
+            <label className="block text-xs font-medium text-[#555149]">
+              {t("leads.fields.assignedSalesPerson")}
+              <select
+                name="assignedSalesPerson"
+                className={input}
+                value={overviewDraft.assignedSalesPerson}
+                disabled={saving || !assignees.length}
+                onChange={(event) => updateDraft("assignedSalesPerson", event.target.value)}
+              >
+                {!assignees.some((person) => person._id === overviewDraft.assignedSalesPerson) && (
+                  <option value={overviewDraft.assignedSalesPerson} disabled>
+                    {lead.assignedSalesPerson?.name || t(lead.assignedSalesPerson ? "leadDrawer.currentAssignee" : "leadDrawer.unassigned")}
                   </option>
                 )}
-
-              {salesPeople?.map((person) => (
-                <option key={person._id} value={person._id}>
-                  {person.name}
-                </option>
-              ))}
-            </select>
+                {assignees.map((person) => (
+                  <option key={person._id} value={person._id}>{person.name} ({leadValueLabel(t, "role", person.role)})</option>
+                ))}
+              </select>
+            </label>
+            {assigneeError && (
+              <div className="flex items-center gap-2 text-xs sm:col-span-2">
+                <p role="alert" className="text-red-700">{leadErrorLabel(t, assigneeError)}</p>
+                <button
+                  type="button"
+                  className="font-medium text-[#80683D] underline"
+                  onClick={onRetryAssignees}
+                >
+                  {t("common.retry")}
+                </button>
+              </div>
+            )}
+          </>
+        ) : [
+          ["leads.fields.leadStatus", leadValueLabel(t, "leadStatus", lead.leadStatus)],
+          ["leads.fields.assignedSalesPerson", lead.assignedSalesPerson?.name],
+        ].map(([label, value]) => (
+          <div key={label}>
+            <p className="text-xs font-medium text-[#555149]">{t(label)}</p>
+            <p className="mt-1 text-sm text-[#252525]">{value || "?"}</p>
           </div>
-        )}
-
-        {!isSalesExecutive && directoryError && (
-          <p
-            role="alert"
-            className="text-xs text-red-700 sm:col-span-2"
-          >
-            {directoryError}
-          </p>
-        )}
-
-        {!isSalesExecutive && !salesPeople && !directoryError && (
-          <p
-            role="status"
-            className="text-xs text-[#555149] sm:col-span-2"
-          >
-            Loading sales team…
-          </p>
-        )}
+        ))}
       </div>
 
       {sections.map(([heading, fields]) => (
@@ -188,14 +162,14 @@ function LeadOverview({
           className="border-b border-[#E4E0D8] pb-4 last:border-b-0"
         >
           <h3 className="mb-3 text-sm font-semibold text-[#252525]">
-            {heading}
+            {t(heading)}
           </h3>
 
           <dl className="grid grid-cols-2 gap-x-4 gap-y-3">
             {fields.map(([label, value]) => (
               <div key={label} className="min-w-0">
                 <dt className="text-xs text-[#858078]">
-                  {label}
+                  {t(label)}
                 </dt>
 
                 <dd className="mt-1 whitespace-pre-wrap break-words text-sm text-[#252525]">
@@ -207,41 +181,23 @@ function LeadOverview({
         </section>
       ))}
 
-      {isSalesExecutive && (
+      {canEdit && (
         <section className="space-y-4 rounded-lg border border-[#E4E0D8] p-4">
           <div>
             <h3 className="text-sm font-semibold text-[#252525]">
-              Update Lead Information
+              {t("leadDrawer.updateHeading")}
             </h3>
 
             <p className="mt-1 text-xs text-[#858078]">
-              Update the estimated budget, expected start date and notes.
+              {t("leadDrawer.updateDescription")}
             </p>
           </div>
 
           <label className="block text-xs font-medium text-[#555149]">
-            Estimated Project Budget
+            {t("leads.fields.expectedStartDate")}
 
             <input
-              type="number"
-              min="0"
-              className={input}
-              value={overviewDraft.estimatedProjectBudget}
-              disabled={saving}
-              placeholder="Enter estimated budget"
-              onChange={(event) =>
-                updateDraft(
-                  "estimatedProjectBudget",
-                  event.target.value
-                )
-              }
-            />
-          </label>
-
-          <label className="block text-xs font-medium text-[#555149]">
-            Expected Start Date
-
-            <input
+              name="expectedStartDate"
               type="date"
               className={input}
               value={overviewDraft.expectedStartDate}
@@ -253,14 +209,15 @@ function LeadOverview({
           </label>
 
           <label className="block text-xs font-medium text-[#555149]">
-            Remarks / Notes
+            {t("leads.fields.remarks")}
 
             <textarea
+              name="remarks"
               rows={3}
               className={input}
               value={overviewDraft.remarks}
               disabled={saving}
-              placeholder="Add customer discussion notes..."
+              placeholder={t("leadDrawer.remarksPlaceholder")}
               onChange={(event) =>
                 updateDraft("remarks", event.target.value)
               }
@@ -272,36 +229,123 @@ function LeadOverview({
   );
 }
 
+const activityDateFields = new Set([
+  "expectedStartDate",
+  "expectedCompletionDate",
+  "enquiryDate",
+  "createdAt",
+  "updatedAt",
+]);
+
+function activityValue(t, locale, field, value) {
+  if (value == null || (typeof value === "string" && !value.trim())) return "\u2014";
+  const name = field.split(".").at(-1);
+  if (activityDateFields.has(name)) {
+    return leadDate(value, locale, { day: "numeric", month: "short", year: "numeric" });
+  }
+  if (typeof value === "boolean") return t(value ? "common.yes" : "common.no");
+  if (typeof value === "number") {
+    return new Intl.NumberFormat(locale, { maximumFractionDigits: 20 }).format(value);
+  }
+  return typeof value === "object" ? JSON.stringify(value) : leadValueLabel(t, name, String(value));
+}
+
+function activityTimestamp(value, locale) {
+  const timestamp = new Date(value);
+  if (value == null || Number.isNaN(timestamp.getTime())) return "\u2014";
+  const day = new Intl.DateTimeFormat(locale, { day: "numeric", month: "short" }).format(timestamp);
+  const time = new Intl.DateTimeFormat(locale, { hour: "numeric", minute: "2-digit" }).format(timestamp);
+  return locale === "ja-JP" ? day + " " + time : day + ", " + time;
+}
+
+function LeadActivityHistory({ leadId }) {
+  const { t, i18n } = useTranslation();
+  const locale = leadLocale(i18n);
+  const [history, setHistory] = useState(null);
+  const [error, setError] = useState("");
+
+  useEffect(() => {
+    const controller = new AbortController();
+    getLeadActivities(leadId, controller.signal)
+      .then(({ data }) => {
+        if (!controller.signal.aborted) {
+          setHistory(data.filter((activity) => activity.action === "LEAD_UPDATED"));
+        }
+      })
+      .catch((error) => {
+        if (!controller.signal.aborted) setError({ message: error.message, fallback: "activity.loadError" });
+      });
+
+    return () => controller.abort();
+  }, [leadId]);
+
+  if (error) return <p role="alert" className="text-sm text-red-700">{leadErrorLabel(t, error)}</p>;
+  if (!history) return <p role="status" className="text-sm text-[#555149]">{t("activity.loading")}</p>;
+  if (!history.length) return <p className="text-sm text-[#555149]">{t("activity.empty")}</p>;
+
+  return (
+    <ol className="list-none">
+      {history.map((activity) => (
+        <li
+          key={activity._id}
+          className="relative pb-3 pl-5 before:absolute before:top-2 before:-bottom-2 before:left-[3.5px] before:w-px before:bg-[#DED3BE] last:pb-0 last:before:hidden"
+        >
+          <span aria-hidden="true" className="absolute top-1 left-0 size-2 rounded-full bg-[#B99550]" />
+          <p className="text-sm leading-tight font-semibold text-[#252525]">
+            {t("activity.updated")}
+          </p>
+          <p className="mt-0.5 text-xs text-[#716B60]">
+            {activity.performedBy?.name || t("activity.unknownUser")}
+            {activity.performedBy?.role && ` \u00b7 ${leadValueLabel(t, "role", activity.performedBy.role)}`}
+            {" \u00b7 "}
+            <time dateTime={activity.createdAt}>{activityTimestamp(activity.createdAt, locale)}</time>
+          </p>
+          {activity.changes?.length > 0 && (
+            <dl className="mt-1 space-y-0.5 text-xs text-[#555149]">
+              {activity.changes.map(({ field, oldValue, newValue, _id }) => (
+                <div key={_id || field} className="break-words">
+                  <dt className="inline font-medium text-[#252525]">{leadFieldLabel(t, field)}:</dt>{" "}
+                  <dd className="inline whitespace-pre-wrap">
+                    {activityValue(t, locale, field, oldValue)} {"\u2192"} {activityValue(t, locale, field, newValue)}
+                  </dd>
+                </div>
+              ))}
+            </dl>
+          )}
+        </li>
+      ))}
+    </ol>
+  );
+}
+
 function LeadView({
   lead,
   onClose,
   onUpdate,
+  onUpdateRequirements,
   statuses,
   user,
 }) {
+  const { t } = useTranslation();
   const dialog = useRef(null);
-  const salesRequest = useRef(null);
-
-  const isSalesExecutive = user?.role === "Sales Executive";
+  const assignedId = lead.assignedSalesPerson?._id ?? lead.assignedSalesPerson ?? "";
+  const canEdit = user?.role === "Admin" || (
+    user?.role === "Sales Executive" && Boolean(user.id) && assignedId === user.id
+  );
+  const canEditRequirements = canEdit;
 
   const [tab, setTab] = useState("Overview");
-  const [pendingAssignee, setPendingAssignee] = useState(null);
-  const [salesPeople, setSalesPeople] = useState(null);
-  const [directoryError, setDirectoryError] = useState("");
   const [saving, setSaving] = useState(false);
   const [feedback, setFeedback] = useState(null);
+  const [assignees, setAssignees] = useState([]);
+  const [assigneeError, setAssigneeError] = useState("");
+  const [assigneeAttempt, setAssigneeAttempt] = useState(0);
+  const [requirementsFeedback, setRequirementsFeedback] = useState(null);
   const [requirementsVersion, setRequirementsVersion] = useState(0);
-
-  const assignedId =
-    lead.assignedSalesPerson?._id ??
-    lead.assignedSalesPerson ??
-    "";
-
-  const selectedAssignee = pendingAssignee ?? assignedId;
 
   const [overviewDraft, setOverviewDraft] = useState({
     leadStatus: lead.leadStatus || "",
-    estimatedProjectBudget: lead.estimatedProjectBudget ?? "",
+    assignedSalesPerson: assignedId || "",
     expectedStartDate: formatDateInput(lead.expectedStartDate),
     remarks: lead.remarks || "",
   });
@@ -309,11 +353,27 @@ function LeadView({
   useEffect(() => {
     setOverviewDraft({
       leadStatus: lead.leadStatus || "",
-      estimatedProjectBudget: lead.estimatedProjectBudget ?? "",
+      assignedSalesPerson: assignedId || "",
       expectedStartDate: formatDateInput(lead.expectedStartDate),
       remarks: lead.remarks || "",
     });
-  }, [lead]);
+  }, [assignedId, lead.leadStatus, lead.expectedStartDate, lead.remarks]);
+
+  useEffect(() => {
+    if (!canEdit || tab !== "Overview") return;
+    const controller = new AbortController();
+    setAssigneeError("");
+    getDrawerAssignees(lead._id, controller.signal)
+      .then(({ data }) => {
+        if (!controller.signal.aborted) setAssignees(data);
+      })
+      .catch((error) => {
+        if (!controller.signal.aborted) {
+          setAssigneeError({ message: error.message, fallback: "leads.errors.assignees" });
+        }
+      });
+    return () => controller.abort();
+  }, [canEdit, lead._id, tab, assigneeAttempt]);
 
   useEffect(() => {
     const element = dialog.current;
@@ -328,116 +388,53 @@ function LeadView({
     };
   }, []);
 
-  useEffect(() => {
-    if (isSalesExecutive) return;
+  const saveOverview = async () => {
+    if (!canEdit || saving) return;
 
-    let active = true;
-
-    salesRequest.current ??= getLeadAssignees();
-
-    salesRequest.current
-      .then(({ data }) => {
-        if (active) setSalesPeople(data);
-      })
-      .catch(() => {
-        if (active) {
-          setDirectoryError("Unable to load the sales team.");
-        }
-      });
-
-    return () => {
-      active = false;
-    };
-  }, [isSalesExecutive]);
-
-  const save = async (changes, message) => {
     setSaving(true);
     setFeedback(null);
 
     try {
-      await onUpdate(lead._id, changes);
-      setFeedback({ message });
-      return true;
+      await onUpdate(lead._id, {
+        leadStatus: overviewDraft.leadStatus,
+        ...(overviewDraft.assignedSalesPerson !== assignedId && {
+          assignedSalesPerson: overviewDraft.assignedSalesPerson,
+        }),
+        expectedStartDate: overviewDraft.expectedStartDate || null,
+        remarks: overviewDraft.remarks,
+      });
+      setFeedback({ key: "leadDrawer.updated" });
     } catch (error) {
       setFeedback({
-        message: error.message || "Unable to update lead.",
+        message: error.message, fallback: "leads.errors.update",
         error: true,
       });
-      return false;
     } finally {
       setSaving(false);
     }
   };
 
-  const saveExecutiveOverview = async () => {
-    const changes = {
-      leadStatus: overviewDraft.leadStatus,
-      estimatedProjectBudget:
-        overviewDraft.estimatedProjectBudget === ""
-          ? null
-          : Number(overviewDraft.estimatedProjectBudget),
-      expectedStartDate: overviewDraft.expectedStartDate || null,
-      remarks: overviewDraft.remarks,
-    };
+  const saveRequirements = async (changes) => {
+    if (!canEditRequirements || saving) return;
+    if (!Object.keys(changes).length) {
+      setRequirementsFeedback({ key: "requirements.noChanges" });
+      return;
+    }
 
-    if (
-      changes.estimatedProjectBudget !== null &&
-      (!Number.isFinite(changes.estimatedProjectBudget) ||
-        changes.estimatedProjectBudget < 0)
-    ) {
-      setFeedback({
-        message: "Please enter a valid estimated budget.",
+    setSaving(true);
+    setRequirementsFeedback(null);
+    try {
+      await onUpdateRequirements(lead._id, changes);
+      setRequirementsVersion((version) => version + 1);
+      setRequirementsFeedback({ key: "requirements.saved" });
+    } catch (error) {
+      setRequirementsFeedback({
+        message: error.message, fallback: "requirements.saveError",
         error: true,
       });
-      return;
+    } finally {
+      setSaving(false);
     }
-
-    const success = await save(
-      changes,
-      "Lead information updated successfully."
-    );
-
-    if (success) {
-      setOverviewDraft((previous) => ({
-        ...previous,
-        ...changes,
-        estimatedProjectBudget:
-          changes.estimatedProjectBudget ?? "",
-        expectedStartDate: changes.expectedStartDate ?? "",
-      }));
-    }
-  };
-
-  const saveRequirements = async (requirements) => {
-    if (!Object.keys(requirements).length) {
-      setFeedback({ message: "No changes to save." });
-      return;
-    }
-
-    if (
-      await save(
-        { requirements },
-        "Requirements saved."
-      )
-    ) {
-      setRequirementsVersion((version) => version + 1);
-    }
-  };
-
-  const updateAssignment = async () => {
-    if (
-      await save(
-        { assignedSalesPerson: selectedAssignee || null },
-        "Assignment updated."
-      )
-    ) {
-      setPendingAssignee(null);
-    }
-  };
-
-  const setSelectedAssignee = (value) => {
-    setPendingAssignee(value);
-    setFeedback(null);
   };
 
   const navigateTabs = (event, index) => {
@@ -474,7 +471,7 @@ function LeadView({
         <header className="flex shrink-0 items-start justify-between gap-4 border-b border-[#E4E0D8] px-4 py-4 sm:px-5">
           <div className="min-w-0">
             <p className="text-xs font-semibold text-[#80683D]">
-              {lead.leadNumber || "Lead details"}
+              {lead.leadNumber || t("leadDrawer.details")}
             </p>
 
             <h2
@@ -487,7 +484,7 @@ function LeadView({
 
           <button
             type="button"
-            aria-label="Close lead details"
+            aria-label={t("leadDrawer.close")}
             onClick={onClose}
             className="rounded-md p-1.5 text-[#555149] hover:bg-[#F3F0E7]"
           >
@@ -497,7 +494,7 @@ function LeadView({
 
         <div
           role="tablist"
-          aria-label="Lead details"
+          aria-label={t("leadDrawer.details")}
           className="flex shrink-0 gap-4 border-b border-[#E4E0D8] px-4 sm:px-5"
         >
           {tabs.map((name, index) => (
@@ -517,7 +514,7 @@ function LeadView({
                   : "border-transparent text-[#555149] hover:text-[#252525]"
               }`}
             >
-              {name}
+              {t("leadDrawer.tabs." + name)}
             </button>
           ))}
         </div>
@@ -532,16 +529,13 @@ function LeadView({
             <LeadOverview
               lead={lead}
               statuses={statuses}
-              salesPeople={salesPeople}
-              directoryError={directoryError}
               saving={saving}
-              save={save}
-              assignedId={assignedId}
-              selectedAssignee={selectedAssignee}
-              setSelectedAssignee={setSelectedAssignee}
-              isSalesExecutive={isSalesExecutive}
+              canEdit={canEdit}
               overviewDraft={overviewDraft}
               setOverviewDraft={setOverviewDraft}
+              assignees={assignees}
+              assigneeError={assigneeError}
+              onRetryAssignees={() => setAssigneeAttempt((attempt) => attempt + 1)}
             />
           </section>
 
@@ -551,12 +545,16 @@ function LeadView({
             aria-labelledby="lead-tab-Requirements"
             hidden={tab !== "Requirements"}
           >
-            <LeadRequirementsForm
-              key={requirementsVersion}
-              requirements={lead.requirements}
-              onSave={saveRequirements}
-              saving={saving}
-            />
+            {canEditRequirements ? (
+              <LeadRequirementsForm
+                key={requirementsVersion}
+                requirements={lead.requirements ?? {}}
+                onSave={saveRequirements}
+                saving={saving}
+              />
+            ) : (
+              <LeadRequirementsReadOnly requirements={lead.requirements ?? {}} />
+            )}
           </section>
 
           <section
@@ -565,63 +563,53 @@ function LeadView({
             aria-labelledby="lead-tab-Activity"
             hidden={tab !== "Activity"}
           >
-            <p className="rounded-lg border border-[#E4E0D8] bg-[#FAF9F6] px-4 py-3 text-sm text-[#555149]">
-              Lead activity tracking is not available yet.
-            </p>
+            {tab === "Activity" && <LeadActivityHistory leadId={lead._id} />}
           </section>
         </div>
 
-        <footer className="flex shrink-0 flex-wrap items-center justify-end gap-3 border-t border-[#E4E0D8] bg-[#FAF9F6] px-4 py-3 sm:px-5">
-          {feedback && (
-            <p
-              role={feedback.error ? "alert" : "status"}
-              className={`mr-auto text-xs ${
-                feedback.error
-                  ? "text-red-700"
-                  : "text-[#555149]"
-              }`}
-            >
-              {feedback.message}
-            </p>
-          )}
+        {tab === "Overview" && canEdit && (
+          <footer className="flex shrink-0 flex-wrap items-center justify-end gap-3 border-t border-[#E4E0D8] bg-[#FAF9F6] px-4 py-3 sm:px-5">
+            {feedback && (
+              <p
+                role={feedback.error ? "alert" : "status"}
+                className={`mr-auto text-xs ${feedback.error ? "text-red-700" : "text-[#555149]"}`}
+              >
+                {feedback.error ? leadErrorLabel(t, feedback) : t(feedback.key)}
+              </p>
+            )}
 
-          {tab === "Overview" && !isSalesExecutive && (
-            <button
-              type="button"
-              className={primary}
-              disabled={
-                saving ||
-                !salesPeople ||
-                selectedAssignee === assignedId
-              }
-              onClick={updateAssignment}
-            >
-              Update Lead
-            </button>
-          )}
-
-          {tab === "Overview" && isSalesExecutive && (
             <button
               type="button"
               className={primary}
               disabled={saving}
-              onClick={saveExecutiveOverview}
+              onClick={saveOverview}
             >
-              {saving ? "Saving…" : "Save Changes"}
+              {t(saving ? "common.saving" : "leadDrawer.updateButton")}
             </button>
-          )}
+          </footer>
+        )}
 
-          {tab === "Requirements" && (
+        {tab === "Requirements" && canEditRequirements && (
+          <footer className="flex shrink-0 flex-wrap items-center justify-end gap-3 border-t border-[#E4E0D8] bg-[#FAF9F6] px-4 py-3 sm:px-5">
+            {requirementsFeedback && (
+              <p
+                role={requirementsFeedback.error ? "alert" : "status"}
+                className={`mr-auto text-xs ${requirementsFeedback.error ? "text-red-700" : "text-[#555149]"}`}
+              >
+                {requirementsFeedback.error ? leadErrorLabel(t, requirementsFeedback) : t(requirementsFeedback.key)}
+              </p>
+            )}
+
             <button
               type="submit"
               form="lead-requirements-form"
               className={primary}
               disabled={saving}
             >
-              {saving ? "Saving…" : "Save Requirements"}
+              {t(saving ? "common.saving" : "requirements.save")}
             </button>
-          )}
-        </footer>
+          </footer>
+        )}
       </div>
     </dialog>
   );

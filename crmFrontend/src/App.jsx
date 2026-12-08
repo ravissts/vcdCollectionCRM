@@ -1,8 +1,8 @@
 
 import { useState } from "react";
+
 import Login from "./pages/Login";
 import DashboardLayout from "./components/dashboard/DashboardLayout";
-
 
 function App() {
   const [user, setUser] = useState(() => {
@@ -28,7 +28,10 @@ function App() {
   }
 
   return (
-    <DashboardLayout user={user} onLogout={handleLogout} />
+    <DashboardLayout
+      user={user}
+      onLogout={handleLogout}
+    />
   );
 }
 

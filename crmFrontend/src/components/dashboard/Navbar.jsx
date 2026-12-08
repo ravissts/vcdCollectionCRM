@@ -1,22 +1,38 @@
 
-import { Search, Bell, LogOut, ChevronDown } from "lucide-react";
+import { Search, Bell, LogOut } from "lucide-react";
+import { useTranslation } from "react-i18next";
 
-function Navbar({ activePage = "Leads", user, onLogout }) {
+function Navbar({ pageTitle, user, onLogout }) {
+  const { t, i18n } = useTranslation();
+
   return (
     <header className="w-full h-[72px] bg-[#FFFEFA] border-b border-[#E4E0D8] px-7 flex items-center justify-between">
 
       {/* Page Title */}
       <div>
         <h2 className="text-[20px] font-semibold text-[#252525]">
-          {activePage}
+          {pageTitle ?? t("common.leads")}
         </h2>
         <p className="text-[12px] text-[#858078] mt-0.5">
-          Interior Sales & Lead Management
+          {t("navbar.subtitle")}
         </p>
       </div>
 
       {/* Right Section */}
       <div className="flex items-center gap-5">
+
+        {/* Language Switcher */}
+        <div>
+          <select
+            value={i18n.resolvedLanguage ?? "en"}
+            onChange={(event) => i18n.changeLanguage(event.target.value)}
+            aria-label={t("navbar.selectLanguage")}
+            className="h-[36px] px-3 rounded-lg bg-[#F3F0E7] border border-[#E4E0D8] text-[13px] text-[#252525] outline-none focus:border-[#B99550] cursor-pointer"
+          >
+            <option value="en" lang="en">English</option>
+            <option value="ja" lang="ja">日本語</option>
+          </select>
+        </div>
 
         {/* Search */}
         <div className="relative w-[230px]">
@@ -27,7 +43,8 @@ function Navbar({ activePage = "Leads", user, onLogout }) {
 
           <input
             type="text"
-            placeholder="Search anything..."
+            aria-label={t("common.search")}
+            placeholder={t("common.search")}
             className="w-full h-[38px] pl-9 pr-3 rounded-lg bg-[#F3F0E7] border border-[#E4E0D8] text-[13px] text-[#252525] placeholder:text-[#858078] outline-none focus:border-[#B99550]"
           />
         </div>
@@ -36,7 +53,7 @@ function Navbar({ activePage = "Leads", user, onLogout }) {
         <button
           type="button"
           className="relative w-9 h-9 flex items-center justify-center rounded-lg text-[#625F58] hover:bg-[#F3F0E7] transition"
-          aria-label="Notifications"
+          aria-label={t("navbar.notifications")}
         >
           <Bell size={19} strokeWidth={1.8} />
           <span className="absolute top-[6px] right-[6px] w-2 h-2 rounded-full bg-[#B99550] border border-white"></span>
@@ -55,17 +72,18 @@ function Navbar({ activePage = "Leads", user, onLogout }) {
 
           <div className="min-w-[100px]">
             <p className="text-[13px] font-semibold text-[#252525]">
-              {user?.name || "Admin"}
+              {user?.name || t("roles.Admin")}
             </p>
             <p className="text-[11px] text-[#858078]">
-              {user?.role || "Administrator"}
+              {user?.role ? t(`roles.${user.role}`, { defaultValue: user.role }) : t("navbar.administrator")}
             </p>
           </div>
 
           <button
             type="button"
             onClick={onLogout}
-            title="Logout"
+            title={t("common.logout")}
+            aria-label={t("common.logout")}
             className="w-8 h-8 flex items-center justify-center rounded-lg text-[#858078] hover:bg-[#F3F0E7] hover:text-[#252525] transition"
           >
             <LogOut size={17} />

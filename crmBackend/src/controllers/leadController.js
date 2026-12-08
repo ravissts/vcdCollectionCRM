@@ -2,6 +2,7 @@
 const mongoose = require("mongoose");
 const Lead = require("../models/Lead");
 const User = require("../models/User");
+const LeadActivity = require("../models/LeadActivity");
 
 function validateRequirements(requirements) {
   if (requirements === undefined) return;
@@ -56,22 +57,123 @@ function validateRequirements(requirements) {
 }
 
 // Sales Executive allowed update fields
-const SALES_EXECUTIVE_FIELDS = [
-  "requirements",
-  "estimatedProjectBudget",
-  "expectedStartDate",
-  "leadStatus",
-  "remarks",
-];
+const DRAWER_UPDATE_FIELDS = ["expectedStartDate", "leadStatus", "remarks"];
+const SALES_EXECUTIVE_FIELDS = ["requirements", ...DRAWER_UPDATE_FIELDS];
 
+class LeadRequestError extends Error {
+  constructor(status, message) {
+    super(message);
+    this.status = status;
+  }
+}
+
+function sendLeadError(res, error, fallback = error.message) {
+  const expected = error instanceof LeadRequestError;
+  return res.status(expected ? error.status : 500).json({
+    success: false,
+    message: expected ? error.message : fallback,
+  });
+}
+
+const eligibleAssigneeFilter = {
+  isActive: true,
+  role: { $in: ["Team Leader", "Sales Executive"] },
+};
+
+function activeAssignee(id, session) {
+  return User.findOne({ ...eligibleAssigneeFilter, _id: id })
+    .select("name email role").session(session).lean();
+}
+
+async function validateAssignee(id, session) {
+  if (id == null || id === "") return;
+  if (!mongoose.isObjectIdOrHexString(id)) {
+    throw new LeadRequestError(400, "Invalid Assigned Sales Person ID");
+  }
+  if (!await activeAssignee(id, session)) {
+    throw new LeadRequestError(400, "Select an active Team Leader or Sales Executive");
+  }
+}
+
+async function createLeadWithActivity(data, actorId) {
+  for (let attempt = 0; ; attempt++) {
+    try {
+      return await Lead.db.transaction(async (session) => {
+        await validateAssignee(data.assignedSalesPerson, session);
+        const latest = await Lead.findOne({ leadNumber: /^LD-[0-9]+$/ })
+          .select("leadNumber")
+          .sort({ leadNumber: -1 })
+          .collation({ locale: "en", numericOrdering: true })
+          .session(session)
+          .lean();
+        const nextNumber = latest ? Number(latest.leadNumber.slice(3)) + 1 : 1;
+        const leadNumber = `LD-${String(nextNumber).padStart(5, "0")}`;
+        const [lead] = await Lead.create([{ ...data, leadNumber }], { session });
+        await LeadActivity.create([{
+          leadId: lead._id,
+          performedBy: actorId,
+          action: "LEAD_CREATED",
+          description: "Lead created successfully",
+        }], { session });
+        return lead;
+      });
+    } catch (error) {
+      if (attempt >= 4 || error.code !== 11000 || !error.keyPattern?.leadNumber) {
+        throw error;
+      }
+    }
+  }
+}
+
+// Sales Executive and Team Leader can access only directly assigned leads
 const getLeadAccessFilter = (req) => {
-  if (req.user.role === "Sales Executive") {
+  if (
+    req.user.role === "Sales Executive" ||
+    req.user.role === "Team Leader"
+  ) {
     return {
       assignedSalesPerson: req.user.id,
     };
   }
 
   return {};
+};
+
+// Get nested field value using dot notation
+const getNestedValue = (object, path) => {
+  return path.split(".").reduce((value, key) => {
+    return value == null ? undefined : value[key];
+  }, object);
+};
+
+// Convert values into a consistent format for activity comparison
+const normalizeActivityValue = (value) => {
+  if (value === undefined || value === null) return null;
+
+  if (value instanceof Date) {
+    return value.toISOString();
+  }
+
+  if (value?._id) {
+    return String(value._id);
+  }
+
+  if (value?._bsontype === "ObjectId") {
+    return String(value);
+  }
+
+  if (typeof value === "object") {
+    return JSON.parse(JSON.stringify(value));
+  }
+
+  return value;
+};
+
+const valuesAreDifferent = (oldValue, newValue) => {
+  return (
+    JSON.stringify(normalizeActivityValue(oldValue)) !==
+    JSON.stringify(normalizeActivityValue(newValue))
+  );
 };
 
 // Create Lead
@@ -120,21 +222,7 @@ const createLead = async (req, res) => {
       });
     }
 
-    if (
-      assignedSalesPerson &&
-      !mongoose.Types.ObjectId.isValid(assignedSalesPerson)
-    ) {
-      return res.status(400).json({
-        success: false,
-        message: "Invalid Assigned Sales Person ID",
-      });
-    }
-
-    const leadCount = await Lead.countDocuments();
-    const leadNumber = `LD-${String(leadCount + 1).padStart(5, "0")}`;
-
-    const lead = await Lead.create({
-      leadNumber,
+    const lead = await createLeadWithActivity({
       customerName: customerName.trim(),
       mobileNumber: mobileNumber.trim(),
       emailAddress: emailAddress || undefined,
@@ -155,7 +243,7 @@ const createLead = async (req, res) => {
       leadStatus: leadStatus || undefined,
       remarks: remarks || undefined,
       enquiryDate: enquiryDate || undefined,
-    });
+    }, req.user.id);
 
     return res.status(201).json({
       success: true,
@@ -163,10 +251,7 @@ const createLead = async (req, res) => {
       data: lead,
     });
   } catch (error) {
-    return res.status(500).json({
-      success: false,
-      message: error.message,
-    });
+    return sendLeadError(res, error);
   }
 };
 
@@ -209,8 +294,10 @@ const getSingleLead = async (req, res) => {
       ...getLeadAccessFilter(req),
     };
 
-    const lead = await Lead.findOne(filter)
-      .populate("assignedSalesPerson", "name email role");
+    const lead = await Lead.findOne(filter).populate(
+      "assignedSalesPerson",
+      "name email role"
+    );
 
     if (!lead) {
       return res.status(404).json({
@@ -231,119 +318,140 @@ const getSingleLead = async (req, res) => {
   }
 };
 
-// Update Lead
-const updateLead = async (req, res) => {
+function prepareUpdate(body, existingLead, allowedFields) {
+  if (!body || typeof body !== "object" || Array.isArray(body) ||
+      Object.keys(body).some(field => field.startsWith("$") || field.includes("."))) {
+    throw new LeadRequestError(400, "Use plain lead fields for updates");
+  }
+  const data = { ...body };
+
+  if (Object.hasOwn(data, "estimatedProjectBudget")) {
+    const value = data.estimatedProjectBudget;
+    const budget = value === "" || value == null ? null : Number(value);
+    if (budget !== null && !Number.isFinite(budget)) {
+      throw new LeadRequestError(400, "Invalid estimated project budget");
+    }
+    if (budget !== (existingLead.estimatedProjectBudget ?? null)) {
+      throw new LeadRequestError(403, "Estimated Project Budget cannot be changed after lead creation");
+    }
+    delete data.estimatedProjectBudget;
+  }
+
+  if (allowedFields) {
+    const invalid = Object.keys(data).filter(field => !allowedFields.includes(field));
+    if (invalid.length) {
+      throw new LeadRequestError(403, `You are not allowed to update: ${invalid.join(", ")}`);
+    }
+  }
+
+  if (data.assignedSalesPerson === "") delete data.assignedSalesPerson;
+  if (data.propertyType === "") delete data.propertyType;
+
+  if (data.requirements !== undefined) {
+    const requirementsError = validateRequirements(data.requirements);
+    if (requirementsError) throw new LeadRequestError(400, requirementsError);
+
+    const numericFields = ["numberOfRooms", "areaSqFt", "customerBudget"];
+    for (const [key, value] of Object.entries(data.requirements)) {
+      const path = `requirements.${key}`;
+      if (key.includes(".") || !Lead.schema.path(path)) {
+        throw new LeadRequestError(400, "Invalid lead requirement field");
+      }
+      data[path] = numericFields.includes(key)
+        ? value === "" || value == null ? undefined : Number(value)
+        : value;
+    }
+    delete data.requirements;
+  }
+
+  return data;
+}
+
+function assignmentChange(previous, next) {
+  return {
+    field: "assignedSalesPerson",
+    oldValue: previous == null ? null : String(previous),
+    newValue: next == null ? null : String(next),
+  };
+}
+
+async function saveLeadUpdate(req, res, drawer = false) {
+  const { id } = req.params;
+  if (!mongoose.isObjectIdOrHexString(id)) {
+    return res.status(400).json({ success: false, message: "Invalid Lead ID" });
+  }
+
+  const role = req.user.role;
+  if (drawer && role !== "Admin" && role !== "Sales Executive") {
+    return res.status(403).json({ success: false, message: "This lead drawer is read-only" });
+  }
+
+  const filter = { _id: id, ...getLeadAccessFilter(req) };
+
   try {
-    const { id } = req.params;
+    const lead = await Lead.db.transaction(async (session) => {
+      const previous = await Lead.findOne(filter).session(session);
+      if (!previous) {
+        throw new LeadRequestError(404, "Lead not found or access denied");
+      }
+      const allowedFields = drawer ? [...DRAWER_UPDATE_FIELDS, "assignedSalesPerson"]
+        : role === "Sales Executive" ? SALES_EXECUTIVE_FIELDS : null;
+      if (drawer && Object.hasOwn(req.body ?? {}, "estimatedProjectBudget")) {
+        throw new LeadRequestError(403, "You are not allowed to update: estimatedProjectBudget");
+      }
+      if (drawer && Object.hasOwn(req.body ?? {}, "assignedSalesPerson") &&
+          !mongoose.isObjectIdOrHexString(req.body.assignedSalesPerson)) {
+        throw new LeadRequestError(400, "Select an active Team Leader or Sales Executive");
+      }
+      const data = prepareUpdate(req.body, previous, allowedFields);
+      if (role !== "Admin" && role !== "Sales Executive") {
+        throw new LeadRequestError(403, "This role has read-only lead access");
+      }
+      await validateAssignee(data.assignedSalesPerson, session);
 
-    if (!mongoose.Types.ObjectId.isValid(id)) {
-      return res.status(400).json({
-        success: false,
-        message: "Invalid Lead ID",
-      });
-    }
+      const updated = Object.keys(data).length ? await Lead.findOneAndUpdate(
+        filter,
+        { $set: data },
+        { returnDocument: "after", runValidators: true, session }
+      ) : previous;
 
-    const isSalesExecutive = req.user.role === "Sales Executive";
+      if (!updated) {
+        throw new LeadRequestError(404, "Lead not found or access denied");
+      }
 
-    const updateData = { ...req.body };
-
-    // Sales Executive field-level permissions
-    if (isSalesExecutive) {
-      const invalidFields = Object.keys(updateData).filter(
-        (field) => !SALES_EXECUTIVE_FIELDS.includes(field)
-      );
-
-      if (invalidFields.length > 0) {
-        return res.status(403).json({
-          success: false,
-          message: `You are not allowed to update: ${invalidFields.join(", ")}`,
+      const changes = Object.keys(data)
+        .filter(field => field !== "assignedSalesPerson")
+        .flatMap(field => {
+          const oldValue = getNestedValue(previous, field);
+          const newValue = getNestedValue(updated, field);
+          return valuesAreDifferent(oldValue, newValue)
+            ? [{ field, oldValue: normalizeActivityValue(oldValue), newValue: normalizeActivityValue(newValue) }]
+            : [];
         });
-      }
-    }
 
-    const filter = {
-      _id: id,
-      ...getLeadAccessFilter(req),
-    };
-
-    if (!isSalesExecutive && updateData.assignedSalesPerson === "") {
-      updateData.assignedSalesPerson = undefined;
-    }
-
-    if (!isSalesExecutive && updateData.propertyType === "") {
-      updateData.propertyType = undefined;
-    }
-
-    if (
-      !isSalesExecutive &&
-      updateData.assignedSalesPerson &&
-      !mongoose.Types.ObjectId.isValid(updateData.assignedSalesPerson)
-    ) {
-      return res.status(400).json({
-        success: false,
-        message: "Invalid Assigned Sales Person ID",
-      });
-    }
-
-    if (updateData.estimatedProjectBudget === "") {
-      updateData.estimatedProjectBudget = undefined;
-    } else if (updateData.estimatedProjectBudget != null) {
-      updateData.estimatedProjectBudget = Number(
-        updateData.estimatedProjectBudget
-      );
-
-      if (!Number.isFinite(updateData.estimatedProjectBudget)) {
-        return res.status(400).json({
-          success: false,
-          message: "Invalid estimated project budget",
-        });
-      }
-    }
-
-    if (updateData.requirements !== undefined) {
-      const requirements = updateData.requirements;
-
-      const requirementsError = validateRequirements(requirements);
-
-      if (requirementsError) {
-        return res.status(400).json({
-          success: false,
-          message: requirementsError,
-        });
+      const assignment = assignmentChange(previous.assignedSalesPerson, updated.assignedSalesPerson);
+      if (assignment.oldValue !== assignment.newValue) {
+        await LeadActivity.create([{
+          leadId: updated._id,
+          performedBy: req.user.id,
+          action: "LEAD_ASSIGNED",
+          changes: [assignment],
+          description: "Lead assigned to a different team member",
+        }], { session });
       }
 
-      delete updateData.requirements;
-
-      const numericRequirementFields = [
-        "numberOfRooms",
-        "areaSqFt",
-        "customerBudget",
-      ];
-
-      Object.entries(requirements).forEach(([key, value]) => {
-        if (numericRequirementFields.includes(key)) {
-          value = value === "" || value == null ? undefined : Number(value);
-        }
-
-        updateData[`requirements.${key}`] = value;
-      });
-    }
-
-    const lead = await Lead.findOneAndUpdate(
-      filter,
-      updateData,
-      {
-        new: true,
-        runValidators: true,
+      if (changes.length) {
+        await LeadActivity.create([{
+          leadId: updated._id,
+          performedBy: req.user.id,
+          action: "LEAD_UPDATED",
+          changes,
+          description: "Lead information updated",
+        }], { session });
       }
-    ).populate("assignedSalesPerson", "name email role");
 
-    if (!lead) {
-      return res.status(404).json({
-        success: false,
-        message: "Lead not found or access denied",
-      });
-    }
+      return updated.populate("assignedSalesPerson", "name email role");
+    });
 
     return res.status(200).json({
       success: true,
@@ -351,10 +459,30 @@ const updateLead = async (req, res) => {
       data: lead,
     });
   } catch (error) {
-    return res.status(500).json({
-      success: false,
-      message: error.message,
-    });
+    return sendLeadError(res, error);
+  }
+}
+
+const updateLead = (req, res) => saveLeadUpdate(req, res);
+const updateLeadFromDrawer = (req, res) => saveLeadUpdate(req, res, true);
+
+const getDrawerAssignees = async (req, res) => {
+  const { id } = req.params;
+  if (!mongoose.isObjectIdOrHexString(id)) {
+    return res.status(400).json({ success: false, message: "Invalid Lead ID" });
+  }
+  if (req.user.role !== "Admin" && req.user.role !== "Sales Executive") {
+    return res.status(403).json({ success: false, message: "This lead drawer is read-only" });
+  }
+
+  try {
+    if (!await Lead.exists({ _id: id, ...getLeadAccessFilter(req) })) {
+      throw new LeadRequestError(404, "Lead not found or access denied");
+    }
+    const data = await User.find(eligibleAssigneeFilter).select("name role").sort({ name: 1 }).lean();
+    return res.status(200).json({ success: true, data });
+  } catch (error) {
+    return sendLeadError(res, error, "Unable to load eligible assignees.");
   }
 };
 
@@ -388,52 +516,97 @@ const bulkAssignLeads = async (req, res) => {
   const filter = { _id: { $in: ids } };
 
   try {
-    const assignee = await User.findOne({
-      _id: assigneeId,
-      isActive: true,
-      role: { $in: ["Team Leader", "Sales Executive"] },
-    })
-      .select("name email role")
-      .lean();
+    const data = await Lead.db.transaction(async (session) => {
+      const assignee = await activeAssignee(assigneeId, session);
+      if (!assignee) {
+        throw new LeadRequestError(400, "Select an active Team Leader or Sales Executive");
+      }
 
-    if (!assignee) {
+      const previousLeads = await Lead.find(filter)
+        .select("_id assignedSalesPerson")
+        .session(session)
+        .lean();
+
+      if (previousLeads.length !== ids.length) {
+        throw new LeadRequestError(404,
+          "Some selected leads no longer exist. Refresh the leads and try again.");
+      }
+
+      const { matchedCount } = await Lead.updateMany(
+        filter,
+        { $set: { assignedSalesPerson: assignee._id } },
+        { runValidators: true, session }
+      );
+
+      if (matchedCount !== ids.length) {
+        throw new LeadRequestError(409, "Selected leads changed. Refresh the leads before trying again.");
+      }
+
+      const activityRecords = previousLeads.flatMap((lead) => {
+        const change = assignmentChange(lead.assignedSalesPerson, assignee._id);
+        return change.oldValue === change.newValue ? [] : [{
+          leadId: lead._id,
+          performedBy: req.user.id,
+          action: "LEAD_ASSIGNED",
+          changes: [change],
+          description: "Lead assigned through bulk assignment",
+        }];
+      });
+
+      if (activityRecords.length) {
+        await LeadActivity.insertMany(activityRecords, { session });
+      }
+      return { assignedCount: matchedCount, assignedSalesPerson: assignee };
+    });
+
+    return res.status(200).json({ success: true, data });
+  } catch (error) {
+    return sendLeadError(res, error, "Unable to assign the selected leads");
+  }
+};
+
+// Get Lead Activities
+const getLeadActivities = async (req, res) => {
+  try {
+    const { id } = req.params;
+
+    if (!mongoose.Types.ObjectId.isValid(id)) {
       return res.status(400).json({
         success: false,
-        message: "Select an active Team Leader or Sales Executive",
+        message: "Invalid Lead ID",
       });
     }
 
-    if ((await Lead.countDocuments(filter)) !== ids.length) {
+    // Check lead access
+    const filter = {
+      _id: id,
+      ...getLeadAccessFilter(req),
+    };
+
+    const lead = await Lead.findOne(filter).select("_id");
+
+    if (!lead) {
       return res.status(404).json({
         success: false,
-        message: "Some selected leads no longer exist. Refresh the leads and try again.",
+        message: "Lead not found or access denied",
       });
     }
 
-    const { matchedCount } = await Lead.updateMany(
-      filter,
-      { $set: { assignedSalesPerson: assignee._id } },
-      { runValidators: true }
-    );
-
-    if (matchedCount !== ids.length) {
-      return res.status(409).json({
-        success: false,
-        message: `${matchedCount} of ${ids.length} leads were assigned. Refresh the leads before trying again.`,
-      });
-    }
+    const activities = await LeadActivity.find({
+      leadId: id,
+    })
+      .populate("performedBy", "name email role")
+      .sort({ createdAt: -1, _id: -1 });
 
     return res.status(200).json({
       success: true,
-      data: {
-        assignedCount: matchedCount,
-        assignedSalesPerson: assignee,
-      },
+      totalActivities: activities.length,
+      data: activities,
     });
   } catch (error) {
     return res.status(500).json({
       success: false,
-      message: "Unable to assign the selected leads",
+      message: error.message,
     });
   }
 };
@@ -483,6 +656,9 @@ module.exports = {
   getAllLeads,
   getSingleLead,
   updateLead,
+  updateLeadFromDrawer,
+  getDrawerAssignees,
   bulkAssignLeads,
   deleteLead,
+  getLeadActivities,
 };

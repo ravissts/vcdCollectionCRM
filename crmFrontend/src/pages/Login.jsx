@@ -1,8 +1,18 @@
 
 import { useState } from "react";
+import { useTranslation } from "react-i18next";
 import { loginUser } from "../services/authService";
 
+const loginErrorKeys = new Map([
+  ["Email, password and role are required", "login.errors.required"],
+  ["Invalid user role", "login.errors.invalidRole"],
+  ["Invalid email or password", "login.errors.invalidCredentials"],
+  ["Selected role does not match your account", "login.errors.roleMismatch"],
+  ["Your account is inactive. Contact Admin.", "login.errors.inactive"],
+]);
+
 function Login({ onLogin }) {
+  const { t } = useTranslation();
   const [role, setRole] = useState("Admin");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
@@ -15,7 +25,7 @@ function Login({ onLogin }) {
     setMessage("");
 
     if (!email.trim() || !password) {
-      setMessage("Please fill in all fields.");
+      setMessage("login.errors.required");
       return;
     }
 
@@ -32,7 +42,7 @@ function Login({ onLogin }) {
       onLogin(response.user);
 
     } catch (error) {
-      setMessage(error.message || "Login failed. Please try again.");
+      setMessage(loginErrorKeys.get(error.message) ?? "login.errors.failed");
     } finally {
       setLoading(false);
     }
@@ -45,11 +55,11 @@ function Login({ onLogin }) {
         {/* Heading */}
         <div className="mb-5">
           <h1 className="text-[23px] font-bold text-[#252525] tracking-tight">
-            Interior CRM
+            {t("app.name")}
           </h1>
 
           <p className="text-xs text-[#858078] mt-1">
-            Interior Sales & Lead Management System
+            {t("login.subtitle")}
           </p>
 
           <div className="w-9 h-[2px] bg-[#B99550] mt-3"></div>
@@ -61,7 +71,7 @@ function Login({ onLogin }) {
           {/* Role */}
           <div>
             <label className="block text-xs font-semibold text-[#393732] mb-1.5">
-              Select Role
+              {t("login.selectRole")}
             </label>
 
             <select
@@ -70,23 +80,27 @@ function Login({ onLogin }) {
               disabled={loading}
               className="w-full h-10 px-3 bg-white border border-[#E4E0D8] rounded-md text-sm text-[#252525] outline-none focus:border-[#B99550] disabled:opacity-60"
             >
-              <option value="Admin">Admin</option>
-              <option value="Team Leader">Team Leader</option>
-              <option value="Sales Executive">Sales Executive</option>
+              <option value="Admin">{t("roles.Admin")}</option>
+              <option value="Team Leader">{t("roles.Team Leader")}</option>
+              <option value="Sales Executive">{t("roles.Sales Executive")}</option>
             </select>
           </div>
 
           {/* Email */}
           <div>
             <label className="block text-xs font-semibold text-[#393732] mb-1.5">
-              Email Address
+              {t("login.email")}
             </label>
 
             <input
               type="email"
               value={email}
               onChange={(e) => setEmail(e.target.value)}
-              placeholder="Enter your email"
+              placeholder={t("login.emailPlaceholder")}
+              onInvalid={(event) => {
+                event.preventDefault();
+                setMessage("login.errors.invalidEmail");
+              }}
               disabled={loading}
               className="w-full h-10 px-3 bg-white border border-[#E4E0D8] rounded-md text-sm text-[#252525] placeholder:text-[#A6A198] outline-none focus:border-[#B99550] disabled:opacity-60"
             />
@@ -95,7 +109,7 @@ function Login({ onLogin }) {
           {/* Password */}
           <div>
             <label className="block text-xs font-semibold text-[#393732] mb-1.5">
-              Password
+              {t("login.password")}
             </label>
 
             <div className="relative">
@@ -103,7 +117,7 @@ function Login({ onLogin }) {
                 type={showPassword ? "text" : "password"}
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
-                placeholder="Enter your password"
+                placeholder={t("login.passwordPlaceholder")}
                 disabled={loading}
                 className="w-full h-10 px-3 pr-14 bg-white border border-[#E4E0D8] rounded-md text-sm text-[#252525] placeholder:text-[#A6A198] outline-none focus:border-[#B99550] disabled:opacity-60"
               />
@@ -114,7 +128,7 @@ function Login({ onLogin }) {
                 disabled={loading}
                 className="absolute right-3 top-1/2 -translate-y-1/2 text-xs font-medium text-[#A1844B]"
               >
-                {showPassword ? "Hide" : "Show"}
+                {t(showPassword ? "login.hidePassword" : "login.showPassword")}
               </button>
             </div>
           </div>
@@ -122,7 +136,7 @@ function Login({ onLogin }) {
           {/* Error Message */}
           {message && (
             <p className="text-xs text-center text-red-600">
-              {message}
+              {t(message)}
             </p>
           )}
 
@@ -132,7 +146,7 @@ function Login({ onLogin }) {
             disabled={loading}
             className="w-full h-10 bg-[#24231F] hover:bg-[#B99550] disabled:opacity-60 disabled:cursor-not-allowed text-white text-sm font-semibold rounded-md transition-colors duration-200"
           >
-            {loading ? "Signing In..." : "Sign In"}
+            {t(loading ? "login.signingIn" : "login.signIn")}
           </button>
 
         </form>
@@ -140,7 +154,7 @@ function Login({ onLogin }) {
         {/* Footer */}
         <div className="mt-4 pt-3 border-t border-[#EAE6DE] text-center">
           <p className="text-[10px] text-[#858078]">
-            Authorized Personnel Only
+          {t("login.authorizedOnly")}
           </p>
         </div>
 

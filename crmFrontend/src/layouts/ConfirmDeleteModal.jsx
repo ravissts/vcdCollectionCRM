@@ -6,6 +6,8 @@ function ConfirmDeleteModal({
   itemName,
   itemId,
   confirmText = "Delete",
+  cancelText = "Cancel",
+  loadingText = "Deleting...",
   onConfirm,
   onCancel,
   loading = false,
@@ -48,7 +50,7 @@ function ConfirmDeleteModal({
             disabled={loading}
             className="px-5 py-2.5 text-sm font-medium text-[#555149] border border-[#E4E0D8] rounded-lg hover:bg-[#F3F0E7] disabled:opacity-50"
           >
-            Cancel
+            {cancelText}
           </button>
 
           <button
@@ -57,7 +59,7 @@ function ConfirmDeleteModal({
             disabled={loading}
             className="px-5 py-2.5 text-sm font-medium text-white bg-[#24231F] rounded-lg hover:bg-[#302F2D] disabled:opacity-50"
           >
-            {loading ? "Deleting..." : confirmText}
+            {loading ? loadingText : confirmText}
           </button>
         </div>
       </div>

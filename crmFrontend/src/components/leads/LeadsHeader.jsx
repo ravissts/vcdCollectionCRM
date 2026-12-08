@@ -1,12 +1,13 @@
-
+import { useTranslation } from "react-i18next";
 import PageHeader from "../../layouts/PageHeader";
 
-function LeadsHeader({ onAddLead }) {
+function LeadsHeader({ onAddLead, isSalesExecutive }) {
+  const { t } = useTranslation();
   return (
     <PageHeader
-      title="Leads Management"
-      description="Manage and track all your leads."
-      buttonText="Add Lead"
+      title={t("leads.heading")}
+      description={t("leads.description")}
+      buttonText={isSalesExecutive ? undefined : t("leads.add")}
       onButtonClick={onAddLead}
     />
   );

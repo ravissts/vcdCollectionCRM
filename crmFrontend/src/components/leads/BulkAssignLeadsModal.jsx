@@ -1,9 +1,13 @@
+import { leadErrorLabel, leadLocale, leadValueLabel } from "./leadDisplay";
+import { useTranslation } from "react-i18next";
 import { useEffect, useRef, useState } from "react";
 import { getLeadAssignees } from "../../services/userService";
 
 const inputClass = "mt-1 w-full rounded-lg border border-[#E4E0D8] bg-white px-3 py-2 text-sm text-[#252525] outline-none focus:border-[#B99550] disabled:opacity-60";
 
 function BulkAssignLeadsModal({ count, onAssign, onClose }) {
+  const { t, i18n } = useTranslation();
+  const formattedCount = new Intl.NumberFormat(leadLocale(i18n)).format(count);
   const dialog = useRef(null);
   const directoryRequest = useRef(null);
   const [assignees, setAssignees] = useState(null);
@@ -23,7 +27,7 @@ function BulkAssignLeadsModal({ count, onAssign, onClose }) {
     directoryRequest.current ??= getLeadAssignees();
     directoryRequest.current
       .then(({ data }) => { if (active) setAssignees(data); })
-      .catch(() => { if (active) setDirectoryError("Unable to load the sales team. Close this dialog and try again."); });
+      .catch(() => { if (active) setDirectoryError("leads.errors.team"); });
     return () => { active = false; };
   }, []);
 
@@ -35,7 +39,7 @@ function BulkAssignLeadsModal({ count, onAssign, onClose }) {
     try {
       await onAssign(assigneeId);
     } catch (error) {
-      setAssignmentError(error.message || "Unable to assign the selected leads.");
+      setAssignmentError({ message: error.message, fallback: "leads.errors.assign" });
       setSaving(false);
     }
   };
@@ -53,26 +57,26 @@ function BulkAssignLeadsModal({ count, onAssign, onClose }) {
       <form onSubmit={handleSubmit}>
         <div className="space-y-3 px-5 py-4">
           <div>
-            <h2 id="bulk-assignment-title" className="text-base font-semibold text-[#252525]">Assign Leads</h2>
-            <p className="mt-1 text-xs text-[#555149]">{count} {count === 1 ? "lead" : "leads"} selected</p>
+            <h2 id="bulk-assignment-title" className="text-base font-semibold text-[#252525]">{t("leads.assign")}</h2>
+            <p className="mt-1 text-xs text-[#555149]">{t("leads.assignmentSelected", { count, formattedCount })}</p>
           </div>
           <div>
-            <label htmlFor="bulk-assignee" className="block text-xs font-medium text-[#555149]">Assigned To</label>
+            <label htmlFor="bulk-assignee" className="block text-xs font-medium text-[#555149]">{t("leads.fields.assignedSalesPerson")}</label>
             <select id="bulk-assignee" className={inputClass} value={assigneeId} onChange={(event) => setAssigneeId(event.target.value)} disabled={saving || !assignees?.length} required>
-              <option value="">Select a team member</option>
-              {assignees?.map((user) => <option key={user._id} value={user._id}>{user.name} ({user.role})</option>)}
+              <option value="">{t("leads.selectAssignee")}</option>
+              {assignees?.map((user) => <option key={user._id} value={user._id}>{user.name} ({leadValueLabel(t, "role", user.role)})</option>)}
             </select>
           </div>
-          {!assignees && !directoryError && <p role="status" className="text-xs text-[#555149]">Loading sales team…</p>}
+          {!assignees && !directoryError && <p role="status" className="text-xs text-[#555149]">{t("leads.loadingTeam")}</p>}
           {assignees?.length === 0 && (
-            <p role="status" className="text-xs text-[#555149]">No active team members are available.</p>
+            <p role="status" className="text-xs text-[#555149]">{t("leads.emptyTeam")}</p>
           )}
-          {(directoryError || assignmentError) && <p role="alert" className="text-xs text-red-700">{directoryError || assignmentError}</p>}
+          {(directoryError || assignmentError) && <p role="alert" className="text-xs text-red-700">{directoryError ? t(directoryError) : leadErrorLabel(t, assignmentError)}</p>}
         </div>
         <div className="flex justify-end gap-2 border-t border-[#E4E0D8] bg-[#FAF9F6] px-5 py-3">
-          <button type="button" onClick={onClose} disabled={saving} className="rounded-lg border border-[#E4E0D8] px-3 py-2 text-sm text-[#555149] disabled:opacity-50">Cancel</button>
+          <button type="button" onClick={onClose} disabled={saving} className="rounded-lg border border-[#E4E0D8] px-3 py-2 text-sm text-[#555149] disabled:opacity-50">{t("common.cancel")}</button>
           <button type="submit" disabled={saving || !assigneeId} className="rounded-lg bg-[#24231F] px-3 py-2 text-sm font-medium text-white disabled:opacity-50">
-            {saving ? "Assigning…" : "Assign Leads"}
+            {t(saving ? "leads.assigning" : "leads.assign")}
           </button>
         </div>
       </form>
