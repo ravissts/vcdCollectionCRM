@@ -5,6 +5,7 @@ import {
   Upload,
   ClipboardList,
   FileText,
+  ShieldCheck,
 } from "lucide-react";
 import { useTranslation } from "react-i18next";
 
@@ -139,6 +140,11 @@ function Sidebar({
           })}
 
           {salesItems.map((item) => renderMenuItem(item))}
+          {user?.role === "Admin" && renderMenuItem({
+            name: "Role & Permissions",
+            labelKey: "Role & Permissions",
+            icon: ShieldCheck,
+          })}
         </div>
       </div>
 

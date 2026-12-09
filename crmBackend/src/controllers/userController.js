@@ -1,5 +1,18 @@
 
 const User = require("../models/User");
+const Role = require("../models/Role");
+
+const supportedRoles = User.schema.path("role").enumValues;
+
+async function lockActiveRole(name, session) {
+  if (!supportedRoles.includes(name)) return null;
+  // Force a write on the same role document that deactivation updates.
+  return Role.findOneAndUpdate(
+    { name, isActive: true },
+    { $inc: { __v: 1 } },
+    { session, timestamps: false }
+  ).select("_id name").lean();
+}
 
 // Create User
 const createUser = async (req, res) => {
@@ -32,15 +45,25 @@ const createUser = async (req, res) => {
       });
     }
 
-    const user = await User.create({
-      name,
-      email,
-      password,
-      mobile,
-      department,
-      role,
-      isActive: isActive ?? true,
+    const user = await User.db.transaction(async (session) => {
+      const selectedRole = await lockActiveRole(role, session);
+      if (!selectedRole) return null;
+
+      const [createdUser] = await User.create([{
+        name,
+        email,
+        password,
+        mobile,
+        department,
+        role: selectedRole.name,
+        roleId: selectedRole._id,
+        isActive: isActive ?? true,
+      }], { session });
+      return createdUser;
     });
+    if (!user) {
+      return res.status(400).json({ success: false, message: "Select a valid, active user role" });
+    }
 
     const userData = await User.findById(user._id).select("-password");
 
@@ -105,39 +128,41 @@ const getSingleUser = async (req, res) => {
 const updateUser = async (req, res) => {
   try {
     const { password, ...updateData } = req.body;
+    // The role reference is resolved from the role name supplied by Sales Team.
+    delete updateData.roleId;
 
-    const user = await User.findById(req.params.id);
+    const hasRole = Object.hasOwn(updateData, "role");
+    const saveUpdate = async (session = null) => {
+      const user = await User.findById(req.params.id).session(session);
+      if (!user) return { status: 404, message: "User not found" };
 
-    if (!user) {
-      return res.status(404).json({
-        success: false,
-        message: "User not found",
-      });
-    }
-
-    if (updateData.email) {
-      const existingUser = await User.findOne({
-        email: updateData.email.trim().toLowerCase(),
-        _id: { $ne: req.params.id },
-      });
-
-      if (existingUser) {
-        return res.status(409).json({
-          success: false,
-          message: "Email already exists",
-        });
+      if (updateData.email) {
+        const existingUser = await User.findOne({
+          email: updateData.email.trim().toLowerCase(),
+          _id: { $ne: req.params.id },
+        }).session(session);
+        if (existingUser) return { status: 409, message: "Email already exists" };
       }
+
+      let changes = updateData;
+      if (hasRole) {
+        const selectedRole = await lockActiveRole(updateData.role, session);
+        if (!selectedRole) return { status: 400, message: "Select a valid, active user role" };
+        changes = { ...updateData, role: selectedRole.name, roleId: selectedRole._id };
+      }
+
+      Object.assign(user, changes);
+      if (password) user.password = password;
+      await user.save({ session });
+      return { user };
+    };
+
+    const result = await (hasRole ? User.db.transaction(saveUpdate) : saveUpdate());
+    if (!result.user) {
+      return res.status(result.status).json({ success: false, message: result.message });
     }
 
-    Object.assign(user, updateData);
-
-    if (password) {
-      user.password = password;
-    }
-
-    await user.save();
-
-    const updatedUser = await User.findById(user._id).select("-password");
+    const updatedUser = await User.findById(result.user._id).select("-password");
 
     return res.status(200).json({
       success: true,

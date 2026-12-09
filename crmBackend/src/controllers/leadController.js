@@ -4,6 +4,13 @@ const Lead = require("../models/Lead");
 const User = require("../models/User");
 const LeadActivity = require("../models/LeadActivity");
 
+const projectTypes = new Set([
+  "Residential Interior Design",
+  "Commercial Interior Design",
+  "Wooden & Modular Furniture Work",
+]);
+const propertyTypes = Lead.schema.path("propertyType").enumValues;
+
 function validateRequirements(requirements) {
   if (requirements === undefined) return;
 
@@ -15,28 +22,38 @@ function validateRequirements(requirements) {
     return "Invalid lead requirements";
   }
 
-  const {
-    customerRequirements,
-    interiorWorkRequirements,
-    siteVisitRequired,
-    expectedCompletionDate,
-  } = requirements;
+  for (const [key, value] of Object.entries(requirements)) {
+    if (key === "workSelections") {
+      if (!value || typeof value !== "object" || Array.isArray(value) ||
+          Object.entries(value).some(([name, selected]) =>
+            name.includes(".") || name.startsWith("$") ||
+            Lead.schema.path(`requirements.workSelections.${name}`)?.instance !== "Boolean" ||
+            typeof selected !== "boolean")) {
+        return "Invalid requirement work selections";
+      }
+      continue;
+    }
+    const field = !key.includes(".") && !key.startsWith("$") && Lead.schema.path(`requirements.${key}`);
+    if (!field) return "Invalid lead requirement field";
 
-  if (
-    [customerRequirements, interiorWorkRequirements].some(
-      (value) => value !== undefined && typeof value !== "string"
-    )
-  ) {
-    return "Customer Requirements and Interior Work Requirements must be text";
+    if (field.instance === "Boolean" && typeof value !== "boolean") {
+      return `${key} must be Yes or No`;
+    }
+    if (field.instance === "Number" && value !== null &&
+        (!Number.isFinite(value) || value < 0 ||
+          (!["areaSqFt", "customerBudget"].includes(key) && !Number.isInteger(value)))) {
+      return `Invalid number for ${key}`;
+    }
+    if (field.instance === "String") {
+      if (field.enumValues.length) {
+        if (value !== null && !field.enumValues.includes(value)) return `Invalid option for ${key}`;
+      } else if (typeof value !== "string") {
+        return `${key} must be text`;
+      }
+    }
   }
 
-  if (
-    siteVisitRequired !== undefined &&
-    typeof siteVisitRequired !== "boolean"
-  ) {
-    return "Site Visit Requirement must be Yes or No";
-  }
-
+  const { expectedCompletionDate } = requirements;
   if (expectedCompletionDate == null) return;
 
   if (
@@ -58,7 +75,7 @@ function validateRequirements(requirements) {
 
 // Sales Executive allowed update fields
 const DRAWER_UPDATE_FIELDS = ["expectedStartDate", "leadStatus", "remarks"];
-const SALES_EXECUTIVE_FIELDS = ["requirements", ...DRAWER_UPDATE_FIELDS];
+const SALES_EXECUTIVE_FIELDS = ["requirements", "propertyType", "projectType", ...DRAWER_UPDATE_FIELDS];
 
 class LeadRequestError extends Error {
   constructor(status, message) {
@@ -213,6 +230,13 @@ const createLead = async (req, res) => {
       });
     }
 
+    if (projectType !== undefined && !projectTypes.has(projectType)) {
+      throw new LeadRequestError(400, "Invalid Project Type");
+    }
+    if (propertyType != null && propertyType !== "" && !propertyTypes.includes(propertyType)) {
+      throw new LeadRequestError(400, "Invalid Property Type");
+    }
+
     const requirementsError = validateRequirements(requirements);
 
     if (requirementsError) {
@@ -345,21 +369,27 @@ function prepareUpdate(body, existingLead, allowedFields) {
   }
 
   if (data.assignedSalesPerson === "") delete data.assignedSalesPerson;
-  if (data.propertyType === "") delete data.propertyType;
+  if (data.propertyType === "" || data.propertyType === existingLead.propertyType) delete data.propertyType;
+  if (Object.hasOwn(data, "propertyType") && !propertyTypes.includes(data.propertyType)) {
+    throw new LeadRequestError(400, "Invalid Property Type");
+  }
+  if (Object.hasOwn(data, "projectType") && data.projectType !== existingLead.projectType &&
+      !projectTypes.has(data.projectType)) {
+    throw new LeadRequestError(400, "Invalid Project Type");
+  }
 
   if (data.requirements !== undefined) {
     const requirementsError = validateRequirements(data.requirements);
     if (requirementsError) throw new LeadRequestError(400, requirementsError);
 
-    const numericFields = ["numberOfRooms", "areaSqFt", "customerBudget"];
     for (const [key, value] of Object.entries(data.requirements)) {
-      const path = `requirements.${key}`;
-      if (key.includes(".") || !Lead.schema.path(path)) {
-        throw new LeadRequestError(400, "Invalid lead requirement field");
+      if (key === "workSelections") {
+        for (const [name, selected] of Object.entries(value)) {
+          data[`requirements.workSelections.${name}`] = selected;
+        }
+      } else {
+        data[`requirements.${key}`] = value;
       }
-      data[path] = numericFields.includes(key)
-        ? value === "" || value == null ? undefined : Number(value)
-        : value;
     }
     delete data.requirements;
   }
@@ -422,8 +452,10 @@ async function saveLeadUpdate(req, res, drawer = false) {
       const changes = Object.keys(data)
         .filter(field => field !== "assignedSalesPerson")
         .flatMap(field => {
-          const oldValue = getNestedValue(previous, field);
-          const newValue = getNestedValue(updated, field);
+          const selection = field.startsWith("requirements.workSelections.");
+          const name = field.split(".").at(-1);
+          const oldValue = getNestedValue(previous, field) ?? (selection ? previous.requirements[name] > 0 : null);
+          const newValue = getNestedValue(updated, field) ?? (selection ? updated.requirements[name] > 0 : null);
           return valuesAreDifferent(oldValue, newValue)
             ? [{ field, oldValue: normalizeActivityValue(oldValue), newValue: normalizeActivityValue(newValue) }]
             : [];
@@ -566,6 +598,7 @@ const bulkAssignLeads = async (req, res) => {
 };
 
 // Get Lead Activities
+
 const getLeadActivities = async (req, res) => {
   try {
     const { id } = req.params;
@@ -598,10 +631,85 @@ const getLeadActivities = async (req, res) => {
       .populate("performedBy", "name email role")
       .sort({ createdAt: -1, _id: -1 });
 
+    // Collect assigned user IDs from activity changes.
+    const assignedUserIds = [
+      ...new Set(
+        activities.flatMap((activity) =>
+          (activity.changes || [])
+            .filter((change) => change.field === "assignedSalesPerson")
+            .flatMap((change) => [change.oldValue, change.newValue])
+            .filter(Boolean)
+            .map((value) => {
+              const userId =
+                typeof value === "object" && value._id
+                  ? value._id
+                  : value;
+
+              return String(userId);
+            })
+            .filter((userId) =>
+              mongoose.Types.ObjectId.isValid(userId)
+            )
+        )
+      ),
+    ];
+
+    // Fetch user names.
+    const assignedUsers = assignedUserIds.length
+      ? await User.find({
+          _id: { $in: assignedUserIds },
+        })
+          .select("_id name")
+          .lean()
+      : [];
+
+    const assignedUserMap = new Map(
+      assignedUsers.map((user) => [
+        String(user._id),
+        user.name,
+      ])
+    );
+
+    // Replace assignedSalesPerson IDs with names in API response.
+    const formattedActivities = activities.map((activity) => {
+      const formattedActivity = activity.toObject();
+
+      formattedActivity.changes = (
+        formattedActivity.changes || []
+      ).map((change) => {
+        if (change.field !== "assignedSalesPerson") {
+          return change;
+        }
+
+        const resolveUserName = (value) => {
+          if (!value) return "Unassigned";
+
+          const userId =
+            typeof value === "object" && value._id
+              ? String(value._id)
+              : String(value);
+
+          if (!mongoose.Types.ObjectId.isValid(userId)) {
+            return userId;
+          }
+
+          return assignedUserMap.get(userId) || "Unknown User";
+        };
+
+        return {
+          ...change,
+          oldValue: resolveUserName(change.oldValue),
+          newValue: resolveUserName(change.newValue),
+        };
+      });
+
+      return formattedActivity;
+    });
+
     return res.status(200).json({
       success: true,
-      totalActivities: activities.length,
-      data: activities,
+      totalActivities: formattedActivities.length,
+      data: formattedActivities,
     });
   } catch (error) {
     return res.status(500).json({
@@ -610,6 +718,7 @@ const getLeadActivities = async (req, res) => {
     });
   }
 };
+
 
 // Delete Lead - Admin Only
 const deleteLead = async (req, res) => {

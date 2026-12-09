@@ -225,7 +225,7 @@ test("updateLead rejects invalid requirements and forbidden Sales Executive upda
   const { id } = await seed({ assignedSalesPerson: users.salesA.id });
   await assertRejectedUpdate(id, "salesA", { requirements: { customerRequirements: 1 } }, 400);
   await assertRejectedUpdate(id, "salesA", { requirements: { expectedCompletionDate: "2027-02-30" } }, 400);
-  await assertRejectedUpdate(id, "salesA", { requirements: { numberOfRooms: -1 } }, 500);
+  await assertRejectedUpdate(id, "salesA", { requirements: { numberOfRooms: -1 } }, 400);
   await assertRejectedUpdate(id, "salesA", { customerName: "Changed name" }, 403);
   await assertRejectedUpdate(id, "salesA", { assignedSalesPerson: users.salesB.id }, 403);
   await assertRejectedUpdate(id, "salesB", { remarks: "Denied" }, 404);
@@ -283,6 +283,133 @@ test("Requirements saves audit nested values for Admin and the assigned Sales Ex
   assert.equal(updated.requirements.siteVisitRequired, false);
   assert.equal(updated.leadStatus, "New");
   assert.equal(updated.remarks, "Initial note");
+});
+
+test("Project type changes preserve requirements and record only actual field changes", async () => {
+  const residential = "Residential Interior Design";
+  const commercial = "Commercial Interior Design";
+  const wooden = "Wooden & Modular Furniture Work";
+  const created = await create("admin", leadData({ projectType: residential, assignedSalesPerson: users.salesA.id }));
+  expectStatus(created, 201);
+  const id = created.body.data._id;
+  assert.equal(created.body.data.projectType, residential);
+
+  const requirements = {
+    propertyName: "Sample Property", siteLocation: "42 Sample Road",
+    areaSqFt: 1200.5, numberOfFloors: 2, projectScope: "Full Interior",
+    expectedCompletionDate: "2028-02-29", siteVisitRequired: false, designRequired: true,
+    otherBedrooms: 3, livingRoom: true,
+  };
+  expectStatus(await update(id, "salesA", { requirements }), 200);
+  expectStatus(await update(id, "salesA", { requirements }), 200);
+  assert.equal((await events(id)).length, 2);
+  const changes = Object.entries(requirements).map(([field, value]) => [
+    `requirements.${field}`,
+    field === "siteVisitRequired" ? true : null,
+    field === "expectedCompletionDate" ? "2028-02-29T00:00:00.000Z" : value,
+  ]);
+  assertEvent((await events(id)).find(event => event.action === "LEAD_UPDATED"), id, "salesA", "LEAD_UPDATED", changes);
+
+  expectStatus(await update(id, "admin", { projectType: commercial, requirements: { workstations: 12, commercialPropertyType: "Office" } }), 200);
+  expectStatus(await update(id, "admin", { projectType: wooden, requirements: { kitchenCabinets: true } }), 200);
+  expectStatus(await update(id, "admin", { projectType: residential }), 200);
+  const reloaded = await request("GET", endpoint(id), users.salesA.token);
+  expectStatus(reloaded, 200);
+  assert.equal(reloaded.body.data.projectType, residential);
+  assert.deepEqual(reloaded.body.data.requirements, {
+    falseCeiling: false, flooring: false, electricalWork: false, civilWork: false, modularKitchen: false,
+    customerRequirements: "Kitchen", ...requirements, expectedCompletionDate: "2028-02-29T00:00:00.000Z",
+    workstations: 12, commercialPropertyType: "Office", kitchenCabinets: true,
+  });
+  await assertRejectedUpdate(id, "salesB", { requirements: { designRequired: false } }, 404);
+});
+
+test("Requirements rejects invalid field types, choices and paths and retains legacy project types", async () => {
+  const legacy = "Custom historic project";
+  const { _id: id } = await seed({ projectType: legacy });
+  expectStatus(await update(id, "admin", { projectType: legacy, requirements: { siteLocation: "New address" } }), 200);
+  assert.equal((await stored(id)).projectType, legacy);
+  await assertRejectedUpdate(id, "admin", { projectType: "Unknown selection" }, 400);
+  for (const requirements of [
+    { numberOfFloors: "2" }, { numberOfFloors: 1.5 }, { kitchenCabinets: "false" },
+    { designRequired: 0 }, { projectScope: "Unknown" }, { commercialPropertyType: "Unknown" },
+    { expectedCompletionDate: "2027-02-29" }, { propertyName: {} },
+    { "areaSqFt.extra": 500 }, { $set: { areaSqFt: 500 } }, { estimatedProjectBudget: 500 },
+  ]) {
+    await assertRejectedUpdate(id, "admin", { requirements }, 400);
+  }
+});
+
+test("Checkbox changes preserve quantities and track effective selections alongside Property Type", async () => {
+  const lead = await seed({
+    assignedSalesPerson: users.salesA.id,
+    propertyType: "Commercial",
+    projectType: "Commercial Interior Design",
+    requirements: { workstations: 12, otherBedrooms: 3, conferenceRoom: true },
+  });
+  const id = lead._id;
+  const payload = {
+    propertyType: "Office",
+    projectType: "Wooden & Modular Furniture Work",
+    requirements: { workSelections: { workstations: false, cabins: true }, conferenceRoom: false },
+  };
+  await assertRejectedUpdate(id, "salesB", payload, 404);
+  expectStatus(await update(id, "salesA", payload), 200);
+  expectStatus(await update(id, "admin", payload), 200);
+  const [event] = await events(id);
+  assert.equal((await events(id)).length, 1);
+  assertEvent(event, id, "salesA", "LEAD_UPDATED", [
+    ["propertyType", "Commercial", "Office"],
+    ["projectType", "Commercial Interior Design", "Wooden & Modular Furniture Work"],
+    ["requirements.workSelections.workstations", true, false],
+    ["requirements.workSelections.cabins", false, true],
+    ["requirements.conferenceRoom", true, false],
+  ]);
+  const reloaded = await request("GET", endpoint(id), users.salesA.token);
+  expectStatus(reloaded, 200);
+  assert.equal(reloaded.body.data.propertyType, "Office");
+  assert.equal(reloaded.body.data.projectType, "Wooden & Modular Furniture Work");
+  assert.equal(reloaded.body.data.requirements.workstations, 12);
+  assert.equal(reloaded.body.data.requirements.otherBedrooms, 3);
+  assert.deepEqual(reloaded.body.data.requirements.workSelections, { workstations: false, cabins: true });
+  expectStatus(await update(id, "salesA", { requirements: { workSelections: { workstations: true } } }), 200);
+  const updated = await stored(id);
+  assert.equal(updated.requirements.workstations, 12);
+  assert.deepEqual(updated.requirements.workSelections, { workstations: true, cabins: true });
+  for (const propertyType of ["Residential", "Villa"]) {
+    const changed = await update(id, "admin", { propertyType });
+    expectStatus(changed, 200);
+    assert.equal(changed.body.data.propertyType, propertyType);
+    assert.equal(changed.body.data.projectType, "Wooden & Modular Furniture Work");
+    assert.deepEqual(changed.body.data.requirements.workSelections, { workstations: true, cabins: true });
+  }
+  await assertRejectedUpdate(id, "salesA", { propertyType: "Invalid Property Type" }, 400);
+  await assertRejectedUpdate(id, "salesA", { requirements: { workSelections: { cabins: 1 } } }, 400);
+  await assertRejectedUpdate(id, "salesA", { requirements: { workSelections: { designRequired: true } } }, 400);
+});
+
+test("Previously misfiled Property Types survive unrelated changes and can be corrected explicitly", async () => {
+  const legacyPropertyType = "Commercial Interior Design";
+  const projectType = "Wooden & Modular Furniture Work";
+  const { _id: id } = await seed({ propertyType: "Office", projectType, assignedSalesPerson: users.salesA.id });
+  await Lead.collection.updateOne({ _id: id }, { $set: { propertyType: legacyPropertyType } });
+
+  const retained = await update(id, "salesA", { propertyType: legacyPropertyType, requirements: { kitchenCabinets: true } });
+  expectStatus(retained, 200);
+  assert.equal(retained.body.data.propertyType, legacyPropertyType);
+  assert.equal(retained.body.data.projectType, projectType);
+  assertEvent((await events(id))[0], id, "salesA", "LEAD_UPDATED", [
+    ["requirements.kitchenCabinets", null, true],
+  ]);
+
+  await assertRejectedUpdate(id, "salesA", { propertyType: "Residential Interior Design" }, 400);
+  expectStatus(await create("admin", leadData({ propertyType: legacyPropertyType })), 400);
+  const corrected = await update(id, "salesA", { propertyType: "Villa" });
+  expectStatus(corrected, 200);
+  assert.equal(corrected.body.data.projectType, projectType);
+  assert.equal(corrected.body.data.requirements.kitchenCabinets, true);
+  const correction = (await events(id)).find(event => event.changes.some(change => change.field === "propertyType"));
+  assertEvent(correction, id, "salesA", "LEAD_UPDATED", [["propertyType", legacyPropertyType, "Villa"]]);
 });
 
 test("Admin can save all four Overview fields on another user's lead", async () => {

@@ -1,3 +1,4 @@
+
 import { leadErrorLabel, leadLocale, leadValueLabel } from "../components/leads/leadDisplay";
 import { useTranslation } from "react-i18next";
 import { useEffect, useState } from "react";
@@ -8,6 +9,10 @@ import LeadForm from "../components/leads/LeadForm";
 import LeadView from "../components/leads/LeadView";
 import DeleteLeadModal from "../components/leads/DeleteLeadModal";
 import BulkAssignLeadsModal from "../components/leads/BulkAssignLeadsModal";
+import leadStatuses from "../components/leads/leadStatus";
+import { propertyTypes } from "../components/leads/leadRequirementFields";
+
+import { getLeadAssignees } from "../services/userService";
 
 import {
   getAllLeads,
@@ -38,6 +43,11 @@ function Leads({ user }) {
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
 
+  // Assignee dropdown states
+  const [assignees, setAssignees] = useState([]);
+  const [assigneeLoading, setAssigneeLoading] = useState(false);
+  const [assigneeError, setAssigneeError] = useState("");
+
   // Search and Filter States
   const [searchTerm, setSearchTerm] = useState("");
   const [propertyFilter, setPropertyFilter] = useState("All");
@@ -46,15 +56,6 @@ function Leads({ user }) {
   const [projectFilter, setProjectFilter] = useState("All");
   const [sourceFilter, setSourceFilter] = useState("All");
   const [budgetFilter, setBudgetFilter] = useState("All");
-
-  const propertyTypes = [
-    "Residential",
-    "Commercial",
-    "Office",
-    "Villa",
-    "Apartment",
-    "Other",
-  ];
 
   const budgetRanges = [
     { value: "under5" },
@@ -83,6 +84,42 @@ function Leads({ user }) {
   useEffect(() => {
     fetchLeads();
   }, []);
+
+  // Fetch eligible active users for Assigned To dropdown
+  useEffect(() => {
+    if (!showForm || !canManageLeads) return;
+
+    let isMounted = true;
+
+    const loadAssignees = async () => {
+      try {
+        setAssigneeLoading(true);
+        setAssigneeError("");
+
+        const response = await getLeadAssignees();
+
+        if (isMounted) {
+          setAssignees(response.data || []);
+        }
+      } catch (error) {
+        if (isMounted) {
+          setAssigneeError(
+            error.message || "Unable to load assignees"
+          );
+        }
+      } finally {
+        if (isMounted) {
+          setAssigneeLoading(false);
+        }
+      }
+    };
+
+    loadAssignees();
+
+    return () => {
+      isMounted = false;
+    };
+  }, [showForm, canManageLeads]);
 
   // Unique Dynamic Filter Options
   const getUniqueOptions = (field) => {
@@ -259,13 +296,14 @@ function Leads({ user }) {
     setBudgetFilter("All");
   };
 
-  // Add Lead - Admin / Existing Authorized Roles
+  // Add Lead - Admin Only
   const handleAddLead = () => {
     if (!canManageLeads) return;
 
     setSelectedLead(null);
     setShowForm(true);
     setError("");
+    setAssigneeError("");
   };
 
   // Create or Update Lead Form
@@ -310,7 +348,7 @@ function Leads({ user }) {
     setShowForm(true);
   };
 
-  // Delete Lead - Admin / Existing Authorized Roles
+  // Delete Lead - Admin Only
   const handleDeleteLead = async () => {
     if (!canManageLeads || !deleteLead) return;
 
@@ -503,7 +541,10 @@ function Leads({ user }) {
 
               <div className="ml-auto flex items-center gap-2 flex-wrap">
                 <span className="text-xs text-[#858078] whitespace-nowrap">
-                  {t("leads.visibleCount", { shown: number.format(filteredLeads.length), total: number.format(totalLeads) })}
+                  {t("leads.visibleCount", {
+                    shown: number.format(filteredLeads.length),
+                    total: number.format(totalLeads),
+                  })}
                 </span>
 
                 {hasActiveFilters && (
@@ -522,7 +563,9 @@ function Leads({ user }) {
                       className="text-xs text-[#555149]"
                       aria-live="polite"
                     >
-                      {t("leads.selectedCount", { formattedCount: number.format(visibleSelectedIds.length) })}
+                      {t("leads.selectedCount", {
+                        formattedCount: number.format(visibleSelectedIds.length),
+                      })}
                     </span>
 
                     <button
@@ -556,7 +599,7 @@ function Leads({ user }) {
                 className={selectClass}
               >
                 <option value="All">{t("leads.filters.properties")}</option>
-                {propertyTypes.map((type) => (
+                {[...new Set([...propertyTypes, ...getUniqueOptions("propertyType")])].map((type) => (
                   <option key={type} value={type}>
                     {leadValueLabel(t, "propertyType", type)}
                   </option>
@@ -582,7 +625,7 @@ function Leads({ user }) {
                 className={selectClass}
               >
                 <option value="All">{t("leads.filters.statuses")}</option>
-                {getUniqueOptions("leadStatus").map((status) => (
+                {leadStatuses.map((status) => (
                   <option key={status} value={status}>
                     {leadValueLabel(t, "leadStatus", status)}
                   </option>
@@ -668,7 +711,7 @@ function Leads({ user }) {
         </>
       )}
 
-      {/* Full Lead Form - Admin / Existing Authorized Roles */}
+      {/* Full Lead Form - Admin Only */}
       {showForm && canManageLeads && (
         <LeadForm
           key={selectedLead?._id || "new-lead"}
@@ -679,6 +722,9 @@ function Leads({ user }) {
             setSelectedLead(null);
           }}
           saving={saving}
+          assignees={assignees}
+          assigneeLoading={assigneeLoading}
+          assigneeError={assigneeError}
         />
       )}
 
@@ -690,10 +736,10 @@ function Leads({ user }) {
           user={user}
           onClose={() => setViewLead(null)}
           onUpdate={handleUpdateViewedLead}
-          onUpdateRequirements={(id, requirements) =>
-            handleUpdateViewedLead(id, { requirements }, updateLead)
+          onUpdateRequirements={(id, changes) =>
+            handleUpdateViewedLead(id, changes, updateLead)
           }
-          statuses={getUniqueOptions("leadStatus")}
+          statuses={leadStatuses}
         />
       )}
 

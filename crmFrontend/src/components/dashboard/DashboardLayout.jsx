@@ -10,6 +10,7 @@ import SalesTeam from "../../pages/SalesTeam";
 import ImportLeads from "../../pages/ImportLeads";
 import SalesExecutiveDashboard from "../../pages/SalesExecutiveDashboard";
 import FollowUps from "../../pages/FollowUps";
+import RoleManagement from "../../pages/RoleManagement";
 
 const pageHeadingKeys = {
   Dashboard: "common.dashboard",
@@ -17,17 +18,18 @@ const pageHeadingKeys = {
   "Import Leads": "common.importLeads",
   "Sales Team": "common.salesTeam",
   "Follow-ups": "navigation.followUps",
+  "Role & Permissions": "Role & Permissions",
 };
 
 function DashboardLayout({ user, onLogout }) {
   const { t } = useTranslation();
   const isSalesExecutive = user?.role === "Sales Executive";
 
-  const [activePage, setActivePage] = useState(
-    isSalesExecutive ? "Dashboard" : "Leads"
-  );
+  const defaultPage = isSalesExecutive ? "Dashboard" : "Leads";
+  const [selectedPage, setActivePage] = useState(defaultPage);
+  const activePage = selectedPage === "Role & Permissions" && user?.role !== "Admin" ? defaultPage : selectedPage;
 
-  const isImportPage = activePage === "Import Leads";
+  const useCompactLayout = activePage === "Import Leads" || activePage === "Role & Permissions";
 
   const renderPage = () => {
     switch (activePage) {
@@ -48,6 +50,9 @@ function DashboardLayout({ user, onLogout }) {
       case "Sales Team":
         return <SalesTeam />;
 
+      case "Role & Permissions":
+        return <RoleManagement />;
+
       case "Follow-ups":
         return <FollowUps user={user} />;
 
@@ -59,7 +64,7 @@ function DashboardLayout({ user, onLogout }) {
   return (
     <div
       className={`min-h-screen flex bg-[#F3F0E7] ${
-        isImportPage
+        useCompactLayout
           ? "max-md:flex-col max-md:[&>aside]:w-full max-md:[&>aside]:min-h-0"
           : ""
       }`}
@@ -72,7 +77,7 @@ function DashboardLayout({ user, onLogout }) {
 
       <div
         className={`flex-1 min-w-0 flex flex-col ${
-          isImportPage ? "max-md:[&>header]:overflow-x-auto" : ""
+          useCompactLayout ? "max-md:[&>header]:overflow-x-auto" : ""
         }`}
       >
         <Navbar
@@ -83,7 +88,7 @@ function DashboardLayout({ user, onLogout }) {
 
         <main
           className={
-            isImportPage
+            useCompactLayout
               ? "flex-1 p-4 md:p-6"
               : "flex-1 p-6"
           }

@@ -2,6 +2,7 @@
 const mongoose = require("mongoose");
 const FollowUp = require("../models/FollowUp");
 const Lead = require("../models/Lead");
+const LeadActivity = require("../models/LeadActivity");
 
 const allowedRoles = ["Admin", "Team Leader", "Sales Executive"];
 
@@ -20,6 +21,15 @@ const followUpStatuses = [
   "Missed",
 ];
 
+const allowedUpdateFields = [
+  "followUpDate",
+  "followUpTime",
+  "followUpType",
+  "discussionNotes",
+  "nextFollowUpDate",
+  "status",
+];
+
 // Get role-wise assigned leads
 const getFollowUpLeadFilter = (req) => {
   if (req.user.role === "Admin") {
@@ -29,6 +39,77 @@ const getFollowUpLeadFilter = (req) => {
   return {
     assignedSalesPerson: req.user.id,
   };
+};
+
+// Normalize values for activity comparison
+const normalizeActivityValue = (value) => {
+  if (value === undefined || value === null || value === "") {
+    return null;
+  }
+
+  if (value instanceof Date) {
+    return value.toISOString();
+  }
+
+  if (value?._id) {
+    return String(value._id);
+  }
+
+  if (typeof value === "object") {
+    return JSON.parse(JSON.stringify(value));
+  }
+
+  return value;
+};
+
+const valuesAreDifferent = (oldValue, newValue) => {
+  return (
+    JSON.stringify(normalizeActivityValue(oldValue)) !==
+    JSON.stringify(normalizeActivityValue(newValue))
+  );
+};
+
+// Build old/new value changes
+const buildFollowUpChanges = (previous, updated, fields) => {
+  return fields.flatMap((field) => {
+    const oldValue = normalizeActivityValue(previous[field]);
+    const newValue = normalizeActivityValue(updated[field]);
+
+    if (JSON.stringify(oldValue) === JSON.stringify(newValue)) {
+      return [];
+    }
+
+    return [
+      {
+        field,
+        oldValue,
+        newValue,
+      },
+    ];
+  });
+};
+
+// Create Lead Activity
+const createLeadActivity = async (
+  session,
+  leadId,
+  performedBy,
+  action,
+  description,
+  changes = []
+) => {
+  await LeadActivity.create(
+    [
+      {
+        leadId,
+        performedBy,
+        action,
+        description,
+        changes,
+      },
+    ],
+    { session }
+  );
 };
 
 // Get All Follow-Ups
@@ -144,6 +225,8 @@ const getSingleFollowUp = async (req, res) => {
 
 // Create Follow-Up - Sales Executive Only
 const createFollowUp = async (req, res) => {
+  let session;
+
   try {
     if (req.user.role !== "Sales Executive") {
       return res.status(403).json({
@@ -166,7 +249,8 @@ const createFollowUp = async (req, res) => {
       !followUpDate ||
       !followUpTime ||
       !followUpType ||
-      !discussionNotes?.trim()
+      typeof discussionNotes !== "string" ||
+      !discussionNotes.trim()
     ) {
       return res.status(400).json({
         success: false,
@@ -212,43 +296,80 @@ const createFollowUp = async (req, res) => {
       });
     }
 
-    const assignedLead = await Lead.findOne({
-      _id: leadId,
-      assignedSalesPerson: req.user.id,
-    });
+    session = await mongoose.startSession();
 
-    if (!assignedLead) {
-      return res.status(403).json({
-        success: false,
-        message: "You can only create follow-ups for your assigned leads",
-      });
-    }
+    let createdFollowUp;
 
-    const followUp = await FollowUp.create({
-      leadId,
-      createdBy: req.user.id,
-      followUpDate,
-      followUpTime,
-      followUpType,
-      discussionNotes: discussionNotes.trim(),
-      nextFollowUpDate: nextFollowUpDate || null,
+    await session.withTransaction(async () => {
+      const assignedLead = await Lead.findOne({
+        _id: leadId,
+        assignedSalesPerson: req.user.id,
+      })
+        .select("_id")
+        .session(session);
+
+      if (!assignedLead) {
+        const error = new Error(
+          "You can only create follow-ups for your assigned leads"
+        );
+        error.status = 403;
+        throw error;
+      }
+
+      const [followUp] = await FollowUp.create(
+        [
+          {
+            leadId,
+            createdBy: req.user.id,
+            followUpDate,
+            followUpTime,
+            followUpType,
+            discussionNotes: discussionNotes.trim(),
+            nextFollowUpDate: nextFollowUpDate || null,
+          },
+        ],
+        { session }
+      );
+
+      await createLeadActivity(
+        session,
+        leadId,
+        req.user.id,
+        "FOLLOW_UP_CREATED",
+        `${followUpType} follow-up created. ${discussionNotes.trim()}`
+      );
+
+      createdFollowUp = followUp;
     });
 
     return res.status(201).json({
       success: true,
       message: "Follow-Up created successfully",
-      data: followUp,
+      data: createdFollowUp,
     });
   } catch (error) {
-    return res.status(500).json({
+    if (error.name === "ValidationError") {
+      return res.status(400).json({
+        success: false,
+        message: error.message,
+      });
+    }
+
+    return res.status(error.status || 500).json({
       success: false,
       message: error.message,
     });
+  } finally {
+    if (session) {
+      await session.endSession();
+    }
   }
 };
 
 // Update / Reschedule Follow-Up - Sales Executive Only
 const updateFollowUp = async (req, res) => {
+  let session;
+
   try {
     if (req.user.role !== "Sales Executive") {
       return res.status(403).json({
@@ -266,17 +387,19 @@ const updateFollowUp = async (req, res) => {
       });
     }
 
-    const allowedFields = [
-      "followUpDate",
-      "followUpTime",
-      "followUpType",
-      "discussionNotes",
-      "nextFollowUpDate",
-      "status",
-    ];
+    if (
+      !req.body ||
+      typeof req.body !== "object" ||
+      Array.isArray(req.body)
+    ) {
+      return res.status(400).json({
+        success: false,
+        message: "Invalid follow-up update data",
+      });
+    }
 
     const invalidFields = Object.keys(req.body).filter(
-      (field) => !allowedFields.includes(field)
+      (field) => !allowedUpdateFields.includes(field)
     );
 
     if (invalidFields.length > 0) {
@@ -294,8 +417,11 @@ const updateFollowUp = async (req, res) => {
     }
 
     if (
-      req.body.followUpDate &&
-      Number.isNaN(new Date(req.body.followUpDate).getTime())
+      Object.hasOwn(req.body, "followUpDate") &&
+      (
+        !req.body.followUpDate ||
+        Number.isNaN(new Date(req.body.followUpDate).getTime())
+      )
     ) {
       return res.status(400).json({
         success: false,
@@ -304,7 +430,7 @@ const updateFollowUp = async (req, res) => {
     }
 
     if (
-      req.body.followUpTime &&
+      Object.hasOwn(req.body, "followUpTime") &&
       !/^([01]\d|2[0-3]):[0-5]\d$/.test(req.body.followUpTime)
     ) {
       return res.status(400).json({
@@ -314,7 +440,7 @@ const updateFollowUp = async (req, res) => {
     }
 
     if (
-      req.body.followUpType &&
+      Object.hasOwn(req.body, "followUpType") &&
       !followUpTypes.includes(req.body.followUpType)
     ) {
       return res.status(400).json({
@@ -324,7 +450,7 @@ const updateFollowUp = async (req, res) => {
     }
 
     if (
-      req.body.status &&
+      Object.hasOwn(req.body, "status") &&
       !followUpStatuses.includes(req.body.status)
     ) {
       return res.status(400).json({
@@ -334,8 +460,11 @@ const updateFollowUp = async (req, res) => {
     }
 
     if (
-      req.body.discussionNotes !== undefined &&
-      !req.body.discussionNotes.trim()
+      Object.hasOwn(req.body, "discussionNotes") &&
+      (
+        typeof req.body.discussionNotes !== "string" ||
+        !req.body.discussionNotes.trim()
+      )
     ) {
       return res.status(400).json({
         success: false,
@@ -344,7 +473,9 @@ const updateFollowUp = async (req, res) => {
     }
 
     if (
-      req.body.nextFollowUpDate &&
+      Object.hasOwn(req.body, "nextFollowUpDate") &&
+      req.body.nextFollowUpDate !== null &&
+      req.body.nextFollowUpDate !== "" &&
       Number.isNaN(new Date(req.body.nextFollowUpDate).getTime())
     ) {
       return res.status(400).json({
@@ -353,38 +484,142 @@ const updateFollowUp = async (req, res) => {
       });
     }
 
-    const followUp = await FollowUp.findOne({
-      _id: id,
-      createdBy: req.user.id,
-    });
+    const updateData = { ...req.body };
 
-    if (!followUp) {
-      return res.status(404).json({
-        success: false,
-        message: "Follow-Up not found or access denied",
-      });
+    if (Object.hasOwn(updateData, "discussionNotes")) {
+      updateData.discussionNotes = updateData.discussionNotes.trim();
     }
 
-    const assignedLead = await Lead.exists({
-      _id: followUp.leadId,
-      assignedSalesPerson: req.user.id,
-    });
-
-    if (!assignedLead) {
-      return res.status(403).json({
-        success: false,
-        message: "You can only update follow-ups for your assigned leads",
-      });
+    if (
+      updateData.nextFollowUpDate === "" ||
+      updateData.nextFollowUpDate === null
+    ) {
+      updateData.nextFollowUpDate = null;
     }
 
-    Object.assign(followUp, req.body);
+    session = await mongoose.startSession();
 
-    await followUp.save();
+    let updatedFollowUp;
+
+    await session.withTransaction(async () => {
+      const followUp = await FollowUp.findOne({
+        _id: id,
+        createdBy: req.user.id,
+      }).session(session);
+
+      if (!followUp) {
+        const error = new Error(
+          "Follow-Up not found or access denied"
+        );
+        error.status = 404;
+        throw error;
+      }
+
+      const assignedLead = await Lead.findOne({
+        _id: followUp.leadId,
+        assignedSalesPerson: req.user.id,
+      })
+        .select("_id")
+        .session(session);
+
+      if (!assignedLead) {
+        const error = new Error(
+          "You can only update follow-ups for your assigned leads"
+        );
+        error.status = 403;
+        throw error;
+      }
+
+      const previous = {};
+
+      allowedUpdateFields.forEach((field) => {
+        previous[field] = followUp[field];
+      });
+
+      Object.assign(followUp, updateData);
+
+      await followUp.save({ session });
+
+      const changes = buildFollowUpChanges(
+        previous,
+        followUp,
+        allowedUpdateFields
+      );
+
+      const changedFields = changes.map((change) => change.field);
+
+      const statusChanged = changedFields.includes("status");
+      const dateChanged = changedFields.includes("followUpDate");
+      const timeChanged = changedFields.includes("followUpTime");
+
+      const completedNow =
+        statusChanged && followUp.status === "Completed";
+
+      const rescheduledNow =
+        (statusChanged && followUp.status === "Rescheduled") ||
+        dateChanged ||
+        timeChanged;
+
+      if (changes.length) {
+        let action = "FOLLOW_UP_UPDATED";
+        let description = "Follow-up details updated";
+
+        if (completedNow) {
+          action = "FOLLOW_UP_COMPLETED";
+          description = `${followUp.followUpType} follow-up marked as completed`;
+        } else if (rescheduledNow) {
+          action = "FOLLOW_UP_RESCHEDULED";
+          description = "Follow-up date or time rescheduled";
+        }
+
+        await createLeadActivity(
+          session,
+          followUp.leadId,
+          req.user.id,
+          action,
+          description,
+          changes
+        );
+
+        // Record actual completed customer interactions.
+        // Creating a follow-up alone does not mean the customer was contacted.
+        const customerContactTypes = [
+          "Call",
+          "WhatsApp",
+          "Email",
+          "Meeting",
+        ];
+
+        if (
+          completedNow &&
+          customerContactTypes.includes(followUp.followUpType)
+        ) {
+          await createLeadActivity(
+            session,
+            followUp.leadId,
+            req.user.id,
+            "CUSTOMER_CONTACTED",
+            `Customer contacted through ${followUp.followUpType}. ${followUp.discussionNotes}`,
+            changes.filter((change) =>
+              [
+                "followUpType",
+                "discussionNotes",
+                "followUpDate",
+                "followUpTime",
+                "status",
+              ].includes(change.field)
+            )
+          );
+        }
+      }
+
+      updatedFollowUp = followUp;
+    });
 
     return res.status(200).json({
       success: true,
       message: "Follow-Up updated successfully",
-      data: followUp,
+      data: updatedFollowUp,
     });
   } catch (error) {
     if (error.name === "ValidationError") {
@@ -394,10 +629,14 @@ const updateFollowUp = async (req, res) => {
       });
     }
 
-    return res.status(500).json({
+    return res.status(error.status || 500).json({
       success: false,
       message: error.message,
     });
+  } finally {
+    if (session) {
+      await session.endSession();
+    }
   }
 };
 

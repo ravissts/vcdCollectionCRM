@@ -41,6 +41,11 @@ const userSchema = new mongoose.Schema(
       enum: ["Admin", "Team Leader", "Sales Executive"],
     },
 
+    roleId: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: "Role",
+    },
+
     isActive: {
       type: Boolean,
       default: true,

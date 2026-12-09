@@ -258,65 +258,193 @@ function activityTimestamp(value, locale) {
   return locale === "ja-JP" ? day + " " + time : day + ", " + time;
 }
 
+
+function getActivityTitle(activity, t) {
+  const action = activity.action;
+  const changes = activity.changes || [];
+
+  // Requirement updates are currently recorded as LEAD_UPDATED
+  // by the existing Lead controller.
+  if (
+    action === "LEAD_UPDATED" &&
+    changes.some(({ field }) => field?.startsWith("requirements"))
+  ) {
+    return t("activity.actions.REQUIREMENT_UPDATED", {
+      defaultValue: "Requirement Updated",
+    });
+  }
+
+  // Give lead status changes a clearer title.
+  if (
+    action === "LEAD_UPDATED" &&
+    changes.some(({ field }) => field === "leadStatus")
+  ) {
+    return t("activity.actions.LEAD_STATUS_UPDATED", {
+      defaultValue: "Lead Status Updated",
+    });
+  }
+
+  const titles = {
+    LEAD_CREATED: "Lead Created",
+    LEAD_UPDATED: "Lead Updated",
+    LEAD_ASSIGNED: "Lead Assigned",
+    LEAD_DELETED: "Lead Deleted",
+    CUSTOMER_CONTACTED: "Customer Contacted",
+    REQUIREMENT_UPDATED: "Requirement Updated",
+    SITE_VISIT_SCHEDULED: "Site Visit Scheduled",
+    SITE_VISIT_COMPLETED: "Site Visit Completed",
+    SITE_VISIT_RESCHEDULED: "Site Visit Rescheduled",
+    ESTIMATE_ADDED: "Estimate Added",
+    ESTIMATE_UPDATED: "Estimate Updated",
+    QUOTATION_CREATED: "Quotation Created",
+    QUOTATION_UPDATED: "Quotation Updated",
+    TEAM_LEADER_REVIEWED: "Team Leader Reviewed",
+    QUOTE_APPROVED: "Quote Approved",
+    FOLLOW_UP_CREATED: "Follow-up Created",
+    FOLLOW_UP_UPDATED: "Follow-up Updated",
+    FOLLOW_UP_COMPLETED: "Follow-up Completed",
+    FOLLOW_UP_RESCHEDULED: "Follow-up Rescheduled",
+    LEAD_WON: "Lead Won",
+    LEAD_LOST: "Lead Lost",
+    LEAD_ON_HOLD: "Lead On Hold",
+  };
+
+  return t(`activity.actions.${action}`, {
+    defaultValue: titles[action] || action?.replaceAll("_", " ") || "Activity",
+  });
+}
+
 function LeadActivityHistory({ leadId }) {
   const { t, i18n } = useTranslation();
   const locale = leadLocale(i18n);
+
   const [history, setHistory] = useState(null);
   const [error, setError] = useState("");
 
   useEffect(() => {
     const controller = new AbortController();
+
+    setHistory(null);
+    setError("");
+
     getLeadActivities(leadId, controller.signal)
       .then(({ data }) => {
         if (!controller.signal.aborted) {
-          setHistory(data.filter((activity) => activity.action === "LEAD_UPDATED"));
+          const activities = Array.isArray(data) ? data : [];
+
+          // Display the complete timeline from oldest to newest.
+          const chronologicalHistory = [...activities].sort(
+            (a, b) =>
+              new Date(a.createdAt).getTime() -
+              new Date(b.createdAt).getTime()
+          );
+
+          setHistory(chronologicalHistory);
         }
       })
       .catch((error) => {
-        if (!controller.signal.aborted) setError({ message: error.message, fallback: "activity.loadError" });
+        if (!controller.signal.aborted) {
+          setError({
+            message: error.message,
+            fallback: "activity.loadError",
+          });
+        }
       });
 
     return () => controller.abort();
   }, [leadId]);
 
-  if (error) return <p role="alert" className="text-sm text-red-700">{leadErrorLabel(t, error)}</p>;
-  if (!history) return <p role="status" className="text-sm text-[#555149]">{t("activity.loading")}</p>;
-  if (!history.length) return <p className="text-sm text-[#555149]">{t("activity.empty")}</p>;
+  if (error) {
+    return (
+      <p role="alert" className="text-sm text-red-700">
+        {leadErrorLabel(t, error)}
+      </p>
+    );
+  }
+
+  if (!history) {
+    return (
+      <p role="status" className="text-sm text-[#555149]">
+        {t("activity.loading")}
+      </p>
+    );
+  }
+
+  if (!history.length) {
+    return (
+      <p className="text-sm text-[#555149]">
+        {t("activity.empty")}
+      </p>
+    );
+  }
 
   return (
     <ol className="list-none">
       {history.map((activity) => (
         <li
           key={activity._id}
-          className="relative pb-3 pl-5 before:absolute before:top-2 before:-bottom-2 before:left-[3.5px] before:w-px before:bg-[#DED3BE] last:pb-0 last:before:hidden"
+          className="relative pb-5 pl-6 before:absolute before:top-2 before:-bottom-2 before:left-[3.5px] before:w-px before:bg-[#DED3BE] last:pb-0 last:before:hidden"
         >
-          <span aria-hidden="true" className="absolute top-1 left-0 size-2 rounded-full bg-[#B99550]" />
-          <p className="text-sm leading-tight font-semibold text-[#252525]">
-            {t("activity.updated")}
-          </p>
-          <p className="mt-0.5 text-xs text-[#716B60]">
-            {activity.performedBy?.name || t("activity.unknownUser")}
-            {activity.performedBy?.role && ` \u00b7 ${leadValueLabel(t, "role", activity.performedBy.role)}`}
-            {" \u00b7 "}
-            <time dateTime={activity.createdAt}>{activityTimestamp(activity.createdAt, locale)}</time>
-          </p>
-          {activity.changes?.length > 0 && (
-            <dl className="mt-1 space-y-0.5 text-xs text-[#555149]">
-              {activity.changes.map(({ field, oldValue, newValue, _id }) => (
-                <div key={_id || field} className="break-words">
-                  <dt className="inline font-medium text-[#252525]">{leadFieldLabel(t, field)}:</dt>{" "}
-                  <dd className="inline whitespace-pre-wrap">
-                    {activityValue(t, locale, field, oldValue)} {"\u2192"} {activityValue(t, locale, field, newValue)}
-                  </dd>
-                </div>
-              ))}
-            </dl>
-          )}
+          <span
+            aria-hidden="true"
+            className="absolute top-1 left-0 size-2 rounded-full bg-[#B99550]"
+          />
+
+          <div className="space-y-1">
+            <p className="text-sm font-semibold leading-tight text-[#252525]">
+              {getActivityTitle(activity, t)}
+            </p>
+
+            <p className="text-xs text-[#716B60]">
+              {activity.performedBy?.name || t("activity.unknownUser")}
+
+              {activity.performedBy?.role &&
+                ` · ${leadValueLabel(t, "role", activity.performedBy.role)}`}
+
+              {" · "}
+
+              <time dateTime={activity.createdAt}>
+                {activityTimestamp(activity.createdAt, locale)}
+              </time>
+            </p>
+
+            {activity.description && (
+              <p className="whitespace-pre-wrap break-words text-xs text-[#555149]">
+                {activity.description}
+              </p>
+            )}
+
+            {activity.changes?.length > 0 && (
+              <dl className="mt-2 space-y-1 rounded-lg border border-[#E4E0D8] bg-[#FAF9F6] p-3 text-xs text-[#555149]">
+                {activity.changes.map(
+                  ({ field, oldValue, newValue, _id }, index) => (
+                    <div
+                      key={_id || `${field}-${index}`}
+                      className="break-words"
+                    >
+                      <dt className="inline font-medium text-[#252525]">
+                        {leadFieldLabel(t, field)}:
+                      </dt>
+
+                      {" "}
+
+                      <dd className="inline whitespace-pre-wrap">
+                        {activityValue(t, locale, field, oldValue)}
+                        {" → "}
+                        {activityValue(t, locale, field, newValue)}
+                      </dd>
+                    </div>
+                  )
+                )}
+              </dl>
+            )}
+          </div>
         </li>
       ))}
     </ol>
   );
 }
+
 
 function LeadView({
   lead,
@@ -548,12 +676,12 @@ function LeadView({
             {canEditRequirements ? (
               <LeadRequirementsForm
                 key={requirementsVersion}
-                requirements={lead.requirements ?? {}}
+                lead={lead}
                 onSave={saveRequirements}
                 saving={saving}
               />
             ) : (
-              <LeadRequirementsReadOnly requirements={lead.requirements ?? {}} />
+              <LeadRequirementsReadOnly lead={lead} />
             )}
           </section>
 

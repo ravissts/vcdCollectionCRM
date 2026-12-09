@@ -1,4 +1,5 @@
 import english from "../../locales/en/translation.json";
+import { requirementLabels } from "./leadRequirementFields";
 
 const valueGroups = {
   leadStatus: "leads.statuses",
@@ -59,7 +60,11 @@ export function leadErrorLabel(t, { message, fallback }) {
 
 export function leadFieldLabel(t, field) {
   const name = field.split(".").at(-1);
-  const group = field.startsWith("requirements.") ? "requirements.fields" : "leads.fields";
+  const isRequirement = field.startsWith("requirements.");
+  const group = isRequirement ? "requirements.fields" : "leads.fields";
+  if (isRequirement && requirementLabels.has(name)) {
+    return t(`${group}.${name}`, { defaultValue: requirementLabels.get(name) });
+  }
   const label = name
     .replace(/([a-z\d])([A-Z])/g, "$1 $2")
     .replace(/(^|\s)\S/g, (letter) => letter.toUpperCase());
