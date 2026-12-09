@@ -10,6 +10,7 @@ import { I18nextProvider } from "react-i18next";
 
 let vite;
 let LeadView;
+let LeadForm;
 let LeadRequirementsForm;
 let display;
 let en, ja;
@@ -20,6 +21,7 @@ const lead = {
   customerName: "Fixture Customer",
   mobileNumber: "9000000001",
   projectType: "Residential fixture",
+  propertyType: "Office",
   estimatedProjectBudget: 250000,
   assignedSalesPerson: { _id: "assignee-id", name: "Assigned User" },
   leadStatus: "New",
@@ -43,6 +45,7 @@ before(async () => {
     appType: "custom",
   });
   ({ default: LeadView } = await vite.ssrLoadModule("/src/components/leads/LeadView.jsx"));
+  ({ default: LeadForm } = await vite.ssrLoadModule("/src/components/leads/LeadForm.jsx"));
   ({ default: LeadRequirementsForm } = await vite.ssrLoadModule("/src/components/leads/LeadRequirementsForm.jsx"));
   display = await vite.ssrLoadModule("/src/components/leads/leadDisplay.js");
 });
@@ -53,9 +56,9 @@ function translatedMarkup(component) {
   return renderToStaticMarkup(createElement(I18nextProvider, { i18n }, component));
 }
 
-function render(role, id = "assignee-id") {
+function render(role, id = "assignee-id", selectedLead = lead) {
   return translatedMarkup(createElement(LeadView, {
-    lead,
+    lead: selectedLead,
     user: { role, id },
     statuses: ["New"],
     onClose() {},
@@ -65,13 +68,17 @@ function render(role, id = "assignee-id") {
 }
 
 const editableControls = /<(?:input|select|textarea|form)(?=[\s>])/;
-const fieldNames = [
-  "customerRequirements", "numberOfRooms", "areaSqFt", "kitchenRequirement",
-  "wardrobeRequirement", "livingRoomRequirement", "bedroomRequirement",
-  "furnitureRequirement", "customerBudget", "expectedCompletionDate",
-  "falseCeiling", "flooring", "electricalWork", "civilWork", "modularKitchen",
-  "interiorWorkRequirements", "siteVisitRequired", "otherCustomizations", "additionalNotes",
+const commonFields = [
+  "propertyName", "siteLocation", "areaSqFt", "numberOfFloors", "projectScope",
+  "expectedCompletionDate", "siteVisitRequired", "designRequired",
 ];
+const legacyFields = [
+  "customerRequirements", "numberOfRooms", "kitchenRequirement",
+  "wardrobeRequirement", "livingRoomRequirement", "bedroomRequirement",
+  "furnitureRequirement", "civilWork", "interiorWorkRequirements", "otherCustomizations",
+  "additionalNotes", "commercialPropertyType",
+];
+const fieldNames = ["propertyType", "projectType", ...commonFields];
 const panel = (markup, name) => markup.split(`id="lead-panel-${name}"`)[1].split('id="lead-panel-')[0];
 
 for (const [role, id, editable] of [
@@ -83,17 +90,13 @@ for (const [role, id, editable] of [
   test(`${role} with viewer ID ${id} renders the correct Requirements permissions and an Activity tab`, () => {
     const markup = render(role, id);
     const requirements = panel(markup, "Requirements");
-    assert.match(requirements, /Fixture kitchen/);
+    assert.doesNotMatch(requirements, /Fixture kitchen|Customer Requirements|Number of Rooms/);
     if (editable) {
       assert.match(requirements, /<form id="lead-requirements-form"/);
       assert.deepEqual([...requirements.matchAll(/\bname="([^"]+)"/g)].map(match => match[1]), fieldNames);
       assert.match(requirements, /type="date"[^>]+min="1000-01-01"[^>]+max="9999-12-31"/);
-      const rooms = requirements.match(/<input\b[^>]*\bname="numberOfRooms"[^>]*>/)?.[0];
-      assert.ok(rooms);
-      assert.match(rooms, /\bmin="0"/);
-      assert.match(rooms, /\bvalue="0"/);
+      assert.match(requirements, /<option value="Office" selected=""/);
     } else {
-      assert.match(requirements, />0<\/dd>/);
       assert.doesNotMatch(requirements, editableControls);
     }
     assert.match(markup, /role="tab"[^>]+aria-controls="lead-panel-Activity"/);
@@ -138,12 +141,6 @@ for (const [role, id] of [["Admin", "other-id"], ["Sales Executive", "assignee-i
 
 test("Requirements form submits only changed values with the original numeric, date and checkbox handling", t => {
   const formData = new FormData();
-  for (const name of fieldNames) {
-    if (["falseCeiling", "flooring", "electricalWork", "civilWork", "modularKitchen"].includes(name)) continue;
-    formData.set(name, "");
-  }
-  formData.set("customerRequirements", "  Fixture kitchen  ");
-  formData.set("numberOfRooms", "0");
   formData.set("areaSqFt", "20.5");
   formData.set("siteVisitRequired", "true");
   formData.set("falseCeiling", "on");
@@ -152,7 +149,7 @@ test("Requirements form submits only changed values with the original numeric, d
   let submitted, form;
   function CaptureForm() {
     form = LeadRequirementsForm({
-      requirements: { ...lead.requirements, expectedCompletionDate: "2028-02-29T00:00:00.000Z" },
+      lead: { ...lead, projectType: projectTypes[0], requirements: { ...lead.requirements, expectedCompletionDate: "2028-02-29T00:00:00.000Z" } },
       onSave: changes => { submitted = changes; },
     });
     return form;
@@ -160,18 +157,18 @@ test("Requirements form submits only changed values with the original numeric, d
   translatedMarkup(createElement(CaptureForm));
   form.props.onSubmit({ preventDefault() {}, currentTarget: {} });
   assert.deepEqual(submitted, {
-    areaSqFt: 20.5, expectedCompletionDate: null, falseCeiling: true, siteVisitRequired: true,
+    requirements: { areaSqFt: 20.5, expectedCompletionDate: null, falseCeiling: true, siteVisitRequired: true },
   });
 });
 
-test("Japanese drawer localizes all requirements labels without changing values or permissions", async () => {
+test("Japanese drawer preserves localized headings while omitting legacy requirements", async () => {
   await i18n.changeLanguage("ja");
   try {
     const markup = render("Admin");
     const requirements = panel(markup, "Requirements");
-    for (const key of fieldNames) assert.ok(requirements.includes(ja.requirements.fields[key]), key);
+    assert.ok(requirements.includes(ja.leads.fields.propertyType));
     assert.deepEqual([...requirements.matchAll(/\bname="([^"]+)"/g)].map(match => match[1]), fieldNames);
-    assert.ok(requirements.includes("Fixture kitchen"));
+    assert.ok(!requirements.includes("Fixture kitchen"));
     assert.match(panel(markup, "Overview"), /value="New" selected=""/);
     assert.ok(markup.includes(ja.leads.statuses.new));
     assert.ok(markup.includes("Fixture Customer"));
@@ -180,6 +177,100 @@ test("Japanese drawer localizes all requirements labels without changing values 
   } finally {
     await i18n.changeLanguage("en");
   }
+});
+
+const projectTypes = ["Residential Interior Design", "Commercial Interior Design", "Wooden & Modular Furniture Work"];
+const propertyTypes = ["Residential", "Commercial", "Office", "Villa", "Apartment", "Other"];
+
+test("Add and Edit Lead offer the correct independent choices and preserve legacy values", () => {
+  for (const projectType of [undefined, ...projectTypes, lead.projectType]) {
+    const propertyType = projectType === lead.projectType ? projectTypes[1] : "Office";
+    const markup = translatedMarkup(createElement(LeadForm, {
+      initialData: projectType ? { ...lead, projectType, propertyType } : undefined,
+    }));
+    assertDropdown(markup, "projectType", projectTypes, projectType);
+    assertDropdown(markup, "propertyType", propertyTypes, projectType ? propertyType : undefined);
+  }
+});
+
+function assertDropdown(markup, name, choices, saved) {
+  const select = markup.match(new RegExp(`<select[^>]+name="${name}"[^>]*>(.*?)</select>`))[1];
+  const options = [...select.matchAll(/<option([^>]+)>(.*?)<\/option>/g)];
+  assert.deepEqual(options.filter(([, attributes]) => !attributes.includes("disabled") && !attributes.includes('value=""'))
+    .map(([, , label]) => label.replaceAll("&amp;", "&")), choices);
+  if (saved) assert.equal(options.find(([, attributes]) => attributes.includes("selected"))[2].replaceAll("&amp;", "&"), saved);
+}
+
+test("Requirements uses Project Type exclusively and both editors get independent dropdowns", () => {
+  const examples = ["otherBedrooms", "workstations", "kitchenCabinets"];
+  for (const [index, projectType] of projectTypes.entries()) {
+    const propertyType = index === 0 ? projectTypes[1] : "Villa";
+    const selected = { ...lead, projectType, propertyType, city: "Pune", requirementDescription: "Client brief",
+      requirements: { otherBedrooms: 3, workstations: 12, kitchenCabinets: true } };
+    const requirements = panel(render("Admin", "assignee-id", selected), "Requirements");
+    for (const [otherIndex, name] of examples.entries()) {
+      assert.equal(requirements.includes(`name="${name}"`), index === otherIndex);
+    }
+    const checkedInput = requirements.match(new RegExp(`<input[^>]+name="${examples[index]}"[^>]*>`))?.[0];
+    assert.match(checkedInput ?? "", /\btype="checkbox"/);
+    assert.match(checkedInput ?? "", /\bchecked=""/);
+    for (const [field, choices, saved] of [["propertyType", propertyTypes, propertyType], ["projectType", projectTypes, projectType]]) {
+      assertDropdown(requirements, field, choices, saved);
+      assert.ok(panel(render("Sales Executive", "assignee-id", selected), "Requirements").includes(`name="${field}"`));
+    }
+    assert.equal([...requirements.matchAll(/type="checkbox"/g)].length, [18, 20, 13][index]);
+    for (const name of legacyFields) assert.ok(!requirements.includes(`name="${name}"`), name);
+    for (const value of ["Pune", "Client brief", "2,50,000"]) assert.ok(requirements.includes(value));
+    assert.doesNotMatch(requirements, /name="(?:city|requirementDescription|estimatedProjectBudget|customerBudget)"/);
+  }
+  const saved = { ...lead, projectType: projectTypes[1], requirements: {
+    siteLocation: "Saved address", commercialPropertyType: "Office", otherBedrooms: 4, workstations: 12,
+  } };
+  const requirements = panel(render("Team Leader", "assignee-id", saved), "Requirements");
+  assert.doesNotMatch(requirements, editableControls);
+  for (const value of ["Saved address", "Workstations"]) {
+    assert.ok(requirements.includes(value));
+  }
+  assert.doesNotMatch(requirements, /Other Bedrooms/);
+});
+
+test("Requirements submits typed changes for the active section and leaves hidden values out", t => {
+  const formData = new FormData();
+  formData.set("projectScope", "Partial Interior");
+  formData.set("designRequired", "false");
+  formData.set("cabins", "on");
+  formData.set("conferenceRoom", "on");
+  formData.set("propertyType", "Villa");
+  formData.set("projectType", projectTypes[1]);
+  t.mock.method(globalThis, "FormData", function () { return formData; });
+
+  let changes, form;
+  function CaptureForm() {
+    form = LeadRequirementsForm({
+      lead: { projectType: projectTypes[1], propertyType: projectTypes[2],
+        requirements: { livingRoom: true, otherBedrooms: 3, workstations: 12 } },
+      onSave: values => { changes = values; },
+    });
+    return form;
+  }
+  translatedMarkup(createElement(CaptureForm));
+  form.props.onSubmit({ preventDefault() {}, currentTarget: {} });
+  assert.deepEqual(changes, {
+    propertyType: "Villa",
+    requirements: {
+      projectScope: "Partial Interior", designRequired: false,
+      workSelections: { cabins: true, workstations: false }, conferenceRoom: true,
+    },
+  });
+});
+
+test("A saved unselection overrides a legacy count when Requirements is reopened", () => {
+  const requirements = panel(render("Admin", "assignee-id", {
+    ...lead, projectType: projectTypes[1],
+    requirements: { workstations: 12, workSelections: { workstations: false, cabins: true } },
+  }), "Requirements");
+  assert.doesNotMatch(requirements.match(/<input[^>]+name="workstations"[^>]*>/)[0], /checked/);
+  assert.match(requirements.match(/<input[^>]+name="cabins"[^>]*>/)[0], /checked/);
 });
 
 test("catalogs match and lead display preserves custom values and calendar days", () => {

@@ -1,7 +1,22 @@
+
 import { leadValueLabel } from "./leadDisplay";
+import { projectTypes, propertyTypes } from "./leadRequirementFields";
+import leadStatuses from "./leadStatus";
 import { useTranslation } from "react-i18next";
-function LeadForm({ initialData, onSubmit, onCancel, saving = false }) {
+
+function LeadForm({
+  initialData,
+  onSubmit,
+  onCancel,
+  saving = false,
+  assignees = [],
+  assigneeLoading = false,
+  assigneeError = "",
+}) {
   const { t } = useTranslation();
+  const projectType = initialData?.projectType || "";
+  const legacyProjectType = projectType && !projectTypes.includes(projectType);
+
   const inputClass =
     "w-full px-3 py-2.5 text-sm text-[#252525] bg-white border border-[#E4E0D8] rounded-lg outline-none focus:border-[#B99550] transition-colors";
 
@@ -144,14 +159,12 @@ function LeadForm({ initialData, onSubmit, onCancel, saving = false }) {
                 className={inputClass}
               >
                 <option value="">{t("leadForm.selectProperty")}</option>
-                {[
-                  "Residential",
-                  "Commercial",
-                  "Office",
-                  "Villa",
-                  "Apartment",
-                  "Other",
-                ].map((type) => (
+                {initialData?.propertyType && !propertyTypes.includes(initialData.propertyType) && (
+                  <option value={initialData.propertyType} disabled>
+                    {leadValueLabel(t, "propertyType", initialData.propertyType)}
+                  </option>
+                )}
+                {propertyTypes.map((type) => (
                   <option key={type} value={type}>
                     {leadValueLabel(t, "propertyType", type)}
                   </option>
@@ -160,14 +173,17 @@ function LeadForm({ initialData, onSubmit, onCancel, saving = false }) {
             </div>
 
             <div>
-              <label className={labelClass}>{t("leads.fields.projectType")}</label>
-              <input
+              <label htmlFor="lead-form-project-type" className={labelClass}>{t("leads.fields.projectType")}</label>
+              <select
+                id="lead-form-project-type"
                 name="projectType"
-                type="text"
-                defaultValue={initialData?.projectType || ""}
-                placeholder={t("leadForm.placeholders.projectType")}
+                defaultValue={projectType}
                 className={inputClass}
-              />
+              >
+                <option value="" disabled>{t("common.select", { defaultValue: "Select Project Type" })}</option>
+                {legacyProjectType && <option value={projectType} disabled>{projectType}</option>}
+                {projectTypes.map((type) => <option key={type} value={type}>{type}</option>)}
+              </select>
             </div>
 
             <div>
@@ -215,7 +231,10 @@ function LeadForm({ initialData, onSubmit, onCancel, saving = false }) {
 
           <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-5">
             <div>
-              <label htmlFor="lead-form-source" className={labelClass}>{t("leads.fields.leadSource")}</label>
+              <label htmlFor="lead-form-source" className={labelClass}>
+                {t("leads.fields.leadSource")}
+              </label>
+
               {initialData ? (
                 <input
                   id="lead-form-source"
@@ -226,17 +245,27 @@ function LeadForm({ initialData, onSubmit, onCancel, saving = false }) {
                   className={inputClass}
                 />
               ) : (
-                <select id="lead-form-source" name="leadSource" defaultValue="" className={inputClass}>
+                <select
+                  id="lead-form-source"
+                  name="leadSource"
+                  defaultValue=""
+                  className={inputClass}
+                >
                   <option value="">{t("leadForm.selectLeadSource")}</option>
                   {["Website", "Facebook", "Insta", "Other"].map((source) => (
-                    <option key={source} value={source}>{t(`leadForm.sources.${source}`)}</option>
+                    <option key={source} value={source}>
+                      {t(`leadForm.sources.${source}`)}
+                    </option>
                   ))}
                 </select>
               )}
             </div>
 
             <div>
-              <label htmlFor="lead-form-priority" className={labelClass}>{t("leads.fields.leadPriority")}</label>
+              <label htmlFor="lead-form-priority" className={labelClass}>
+                {t("leads.fields.leadPriority")}
+              </label>
+
               {initialData ? (
                 <input
                   id="lead-form-priority"
@@ -247,38 +276,79 @@ function LeadForm({ initialData, onSubmit, onCancel, saving = false }) {
                   className={inputClass}
                 />
               ) : (
-                <select id="lead-form-priority" name="leadPriority" defaultValue="" className={inputClass}>
+                <select
+                  id="lead-form-priority"
+                  name="leadPriority"
+                  defaultValue=""
+                  className={inputClass}
+                >
                   <option value="">{t("leadForm.selectLeadPriority")}</option>
                   {["Hot", "Cold", "Casual"].map((priority) => (
-                    <option key={priority} value={priority}>{leadValueLabel(t, "leadPriority", priority)}</option>
+                    <option key={priority} value={priority}>
+                      {leadValueLabel(t, "leadPriority", priority)}
+                    </option>
                   ))}
                 </select>
               )}
             </div>
 
-            <div>
-              <label className={labelClass}>{t("leads.fields.assignedSalesPerson")}</label>
-              <input
-                name="assignedSalesPerson"
-                type="text"
-                defaultValue={assignedSalesPerson}
-                placeholder={t("leadForm.placeholders.assignedSalesPerson")}
-                className={inputClass}
-              />
-              <p className="text-xs text-[#858078] mt-1">
-                {t("leadForm.unconfiguredAssignee")}
-              </p>
-            </div>
+           <div>
+  <label className={labelClass}>
+    {t("leads.fields.assignedSalesPerson")}
+  </label>
 
+  <select
+    name="assignedSalesPerson"
+    defaultValue={assignedSalesPerson}
+    className={inputClass}
+    disabled={assigneeLoading || assignees.length === 0}
+  >
+    <option value="">
+      {assigneeLoading
+        ? "Loading users..."
+        : "Select Assignee"}
+    </option>
+
+    {!assignees.some(
+      (person) => person._id === assignedSalesPerson
+    ) && assignedSalesPerson && (
+      <option value={assignedSalesPerson}>
+        {initialData?.assignedSalesPerson?.name || "Current Assignee"}
+      </option>
+    )}
+
+    {assignees.map((person) => (
+      <option key={person._id} value={person._id}>
+        {person.name} ({leadValueLabel(t, "role", person.role)})
+      </option>
+    ))}
+  </select>
+
+  {assigneeError && (
+    <p className="text-xs text-red-600 mt-1">
+      {assigneeError}
+    </p>
+  )}
+</div>
+
+            {/* Lead Status Dropdown */}
             <div>
-              <label className={labelClass}>{t("leads.fields.leadStatus")}</label>
-              <input
+              <label htmlFor="lead-form-status" className={labelClass}>
+                {t("leads.fields.leadStatus")}
+              </label>
+
+              <select
+                id="lead-form-status"
                 name="leadStatus"
-                type="text"
-                defaultValue={initialData?.leadStatus || ""}
-                placeholder={t("leadForm.placeholders.leadStatus")}
+                defaultValue={initialData?.leadStatus || "New"}
                 className={inputClass}
-              />
+              >
+                {leadStatuses.map((status) => (
+                  <option key={status} value={status}>
+                    {leadValueLabel(t, "leadStatus", status)}
+                  </option>
+                ))}
+              </select>
             </div>
 
             <div>

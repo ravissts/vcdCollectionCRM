@@ -60,6 +60,73 @@ const leadSchema = new mongoose.Schema(
 
     // Lead Requirement Management
     requirements: {
+      propertyName: { type: String, trim: true },
+      siteLocation: { type: String, trim: true },
+      numberOfFloors: { type: Number, min: 0 },
+      projectScope: { type: String, enum: ["Full Interior", "Partial Interior"] },
+      designRequired: Boolean,
+
+      livingRoom: Boolean,
+      masterBedroom: Boolean,
+      otherBedrooms: { type: Number, min: 0 },
+      diningArea: Boolean,
+      bathroom: { type: Number, min: 0 },
+      wardrobe: Boolean,
+      walkInWardrobe: Boolean,
+      tvUnit: Boolean,
+      wallPanelling: Boolean,
+      lighting: Boolean,
+      painting: Boolean,
+      poojaUnit: Boolean,
+      balconyInterior: Boolean,
+      furnitureWork: Boolean,
+
+      receptionArea: Boolean,
+      waitingArea: Boolean,
+      cabins: { type: Number, min: 0 },
+      conferenceRoom: Boolean,
+      workstations: { type: Number, min: 0 },
+      managerCabin: { type: Number, min: 0 },
+      directorCabin: { type: Number, min: 0 },
+      meetingRoom: { type: Number, min: 0 },
+      pantry: Boolean,
+      storageRoom: Boolean,
+      washroom: { type: Number, min: 0 },
+      glassPartition: Boolean,
+      brandingAndSignage: Boolean,
+      hvacWork: Boolean,
+      fireSafetyWork: Boolean,
+      commercialPropertyType: {
+        type: String,
+        enum: [
+          "Office", "Retail Showroom", "Restaurant / Cafe", "Hotel", "Clinic / Hospital",
+          "Salon / Spa", "Educational Institute", "Other",
+        ],
+      },
+
+      // A selection can change independently of its previously recorded quantity.
+      workSelections: {
+        otherBedrooms: Boolean,
+        bathroom: Boolean,
+        cabins: Boolean,
+        workstations: Boolean,
+        managerCabin: Boolean,
+        directorCabin: Boolean,
+        meetingRoom: Boolean,
+        washroom: Boolean,
+      },
+
+      kitchenCabinets: Boolean,
+      bedAndHeadboard: Boolean,
+      woodenDoors: Boolean,
+      woodenPartitions: Boolean,
+      woodenCeiling: Boolean,
+      studyTable: Boolean,
+      officeFurniture: Boolean,
+      receptionCounter: Boolean,
+      storageCabinets: Boolean,
+      customFurniture: Boolean,
+
       customerRequirements: {
         type: String,
         trim: true,
@@ -181,10 +248,28 @@ const leadSchema = new mongoose.Schema(
       ref: "User",
     },
 
-    leadStatus: {
-      type: String,
-      trim: true,
-    },
+   leadStatus: {
+  type: String,
+  enum: [
+    "New",
+    "Assigned",
+    "Contacted",
+    "Requirement Collected",
+    "Site Visit Scheduled",
+    "Site Visit Completed",
+    "Estimation in Progress",
+    "Quotation Prepared",
+    "Under Verification",
+    "Approved",
+    "Negotiation",
+    "Follow-up",
+    "Won",
+    "Lost",
+    "On Hold",
+  ],
+  default: "New",
+  trim: true,
+},
 
     remarks: {
       type: String,
