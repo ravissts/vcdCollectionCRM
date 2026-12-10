@@ -6,7 +6,7 @@
   "scripts": {
     "start": "node src/server.js",
     "dev": "nodemon src/server.js",
-    "test": "node --test test/lead-activity.test.js"
+    "test": "node --test test/lead-activity.test.js test/quotation.test.js test/quotation-workflow.test.js"
   },
   "keywords": [],
   "author": "",

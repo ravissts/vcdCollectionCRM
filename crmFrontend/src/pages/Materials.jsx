@@ -1,0 +1,144 @@
+import { useEffect, useState } from "react";
+import { useTranslation } from "react-i18next";
+import { Pencil, Power } from "lucide-react";
+import { getAllMaterials, updateMaterialStatus } from "../services/materialService";
+import MaterialForm from "../components/materials/MaterialForm";
+import MaterialDetailsModal from "../components/materials/MaterialDetailsModal";
+
+const categories = {
+  "Board & Panel Materials": ["Plywood", "MDF", "HDHMR", "HDF", "Particle Board", "Block Board", "WPC Board", "PVC Board"],
+  "Surface Finishing Materials": ["Laminate", "Acrylic Sheet", "Veneer", "PU Polish", "Duco Paint", "PVC Laminate", "Membrane Finish", "Edge Banding"],
+  "Hardware & Accessories": ["Hinges", "Drawer Channels", "Handles", "Tandem Box", "Kitchen Baskets", "Locks", "Screws", "Hydraulic Fittings"],
+  "Stone & Countertop": ["Marble", "Granite", "Quartz", "Artificial Marble", "Solid Surface", "Countertop Slabs"],
+  "False Ceiling Materials": ["Gypsum Board", "POP", "Metal Framework", "PVC Ceiling Panel", "Ceiling Channels"],
+  "Flooring Materials": ["Wooden Flooring", "Vinyl Flooring", "Laminate Flooring", "Tiles", "Marble Flooring", "Carpet"],
+  "Electrical Materials": ["Wires", "Switches", "Sockets", "LED Lights", "Spotlights", "Profile Lights", "LED Strips"],
+  "Glass & Mirror": ["Toughened Glass", "Clear Glass", "Frosted Glass", "Mirror", "Decorative Glass", "Aluminium Profiles"],
+  "Furniture & Upholstery": ["Fabric", "Leatherette", "Foam", "Wooden Frames", "Sofa Accessories", "Furniture Legs"],
+  "Civil & Paint Materials": ["Cement", "Wall Putty", "Primer", "Paint", "Tile Adhesive", "Grout", "Waterproofing"],
+  "Decorative Materials": ["Wall Panels", "Wallpapers", "Louvers", "Decorative Sheets", "Mouldings"],
+  "Doors & Windows": ["Flush Doors", "Wooden Doors", "Aluminium Windows", "UPVC Windows", "Door Frames"],
+  "Plumbing Materials": ["Pipes", "Faucets", "Washbasins", "Bathroom Fittings", "Shower Accessories"],
+  "Curtains & Blinds": ["Curtains", "Roller Blinds", "Roman Blinds", "Curtain Rods", "Tracks"],
+  "Miscellaneous Materials": ["Other Interior Materials"],
+};
+
+const inputClass = "w-full rounded-lg border border-[#E4E0D8] bg-white px-3 py-2 text-sm text-[#252525] focus:outline-none focus:ring-2 focus:ring-[#B99550]";
+const buttonClass = "rounded-lg border border-[#E4E0D8] px-3 py-2 text-sm font-medium text-[#555149] hover:bg-[#E9E1D1] disabled:cursor-not-allowed disabled:opacity-50";
+const initialFilters = { search: "", category: "", subcategory: "", brand: "", status: "", min: "", max: "" };
+
+export default function Materials({ user }) {
+  const { t } = useTranslation();
+  const [materials, setMaterials] = useState(null);
+  const [filters, setFilters] = useState(initialFilters);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState("");
+  const [notice, setNotice] = useState("");
+  const [pending, setPending] = useState("");
+  const [reload, setReload] = useState(0);
+  const [showForm, setShowForm] = useState(false);
+  const [selectedMaterial, setSelectedMaterial] = useState(null);
+  const [drawer, setDrawer] = useState(null);
+  const isAdmin = user?.role === "Admin";
+
+  useEffect(() => {
+    const controller = new AbortController();
+    getAllMaterials({}, controller.signal)
+      .then(({ data }) => { if (!controller.signal.aborted) setMaterials(Array.isArray(data) ? data : []); })
+      .catch((requestError) => { if (!controller.signal.aborted) setError(requestError.message || "Unable to load materials."); })
+      .finally(() => { if (!controller.signal.aborted) setLoading(false); });
+    return () => controller.abort();
+  }, [reload]);
+
+  const brands = [...new Set((materials || []).map((material) => material.brandName?.trim()).filter(Boolean))].sort();
+  const search = filters.search.trim().toLowerCase();
+  const filteredMaterials = (materials || []).filter((material) => {
+    const sellingPrice = material.sellingPrice;
+    const price = sellingPrice == null || sellingPrice === "" ? NaN : Number(sellingPrice);
+    return (!search || [material.materialName, material.materialId].some((value) => String(value || "").toLowerCase().includes(search))) &&
+      (!filters.category || material.materialCategory === filters.category) &&
+      (!filters.subcategory || material.materialSubcategory === filters.subcategory) &&
+      (!filters.brand || material.brandName?.trim() === filters.brand) &&
+      (!filters.status || material.materialStatus === filters.status) &&
+      (!filters.min || (Number.isFinite(price) && price >= Number(filters.min))) &&
+      (!filters.max || (Number.isFinite(price) && price <= Number(filters.max)));
+  });
+
+  function changeFilter(field, value) {
+    setFilters((current) => ({ ...current, [field]: value, ...(field === "category" ? { subcategory: "" } : {}) }));
+  }
+
+  function refresh() {
+    setError("");
+    setNotice("");
+    setLoading(true);
+    setReload((current) => current + 1);
+  }
+
+  async function changeStatus(material) {
+    const nextStatus = material.materialStatus === "Active" ? "Inactive" : "Active";
+    if (nextStatus === "Inactive" && !window.confirm(t("materials.confirmDeactivate", { name: material.materialName }))) return;
+    setPending(material._id);
+    setError("");
+    setNotice("");
+    try {
+      const { data } = await updateMaterialStatus(material._id, nextStatus);
+      setMaterials((current) => current.map((item) => item._id === data._id ? data : item));
+      refresh();
+      setNotice(t("materials.statusUpdated"));
+    } catch (requestError) {
+      setError(requestError.message);
+    } finally {
+      setPending("");
+    }
+  }
+
+  return (
+    <div className="space-y-4">
+      <div className="flex flex-wrap items-center justify-between gap-4">
+        <div><h1 className="text-xl font-semibold text-[#252525]">{t("materials.title")}</h1><p className="mt-1 text-sm text-[#858078]">{t("materials.description")}</p></div>
+        <div className="flex gap-2">
+          <button type="button" className={buttonClass} onClick={refresh} disabled={loading || Boolean(pending)}>{t("materials.refresh")}</button>
+          {isAdmin && <button type="button" onClick={() => { setSelectedMaterial(null); setShowForm(true); }} className={`${buttonClass} bg-[#24231F] text-white`}>+ {t("materials.add")}</button>}
+        </div>
+      </div>
+
+      <section className="rounded-xl border border-[#E4E0D8] bg-[#FFFEFA] p-4">
+        <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+          <label className="space-y-1 text-xs text-[#858078]"><span>{t("materials.search")}</span><input className={inputClass} value={filters.search} onChange={(event) => changeFilter("search", event.target.value)} /></label>
+          <label className="space-y-1 text-xs text-[#858078]"><span>{t("materials.category")}</span><select className={inputClass} value={filters.category} onChange={(event) => changeFilter("category", event.target.value)}><option value="">{t("materials.allCategories")}</option>{Object.keys(categories).map((category) => <option key={category}>{category}</option>)}</select></label>
+          <label className="space-y-1 text-xs text-[#858078]"><span>{t("materials.subcategory")}</span><select className={inputClass} value={filters.subcategory} disabled={!filters.category} onChange={(event) => changeFilter("subcategory", event.target.value)}><option value="">{t("materials.allSubcategories")}</option>{(categories[filters.category] || []).map((subcategory) => <option key={subcategory}>{subcategory}</option>)}</select></label>
+          <label className="space-y-1 text-xs text-[#858078]"><span>{t("materials.brand")}</span><select className={inputClass} value={filters.brand} onChange={(event) => changeFilter("brand", event.target.value)}><option value="">{t("materials.allBrands")}</option>{brands.map((brand) => <option key={brand}>{brand}</option>)}</select></label>
+          <label className="space-y-1 text-xs text-[#858078]"><span>{t("materials.status")}</span><select className={inputClass} value={filters.status} onChange={(event) => changeFilter("status", event.target.value)}><option value="">{t("materials.allStatuses")}</option><option value="Active">{t("materials.active")}</option><option value="Inactive">{t("materials.inactive")}</option></select></label>
+          <label className="space-y-1 text-xs text-[#858078]"><span>{t("materials.minimumPrice")}</span><input type="number" min="0" className={inputClass} value={filters.min} onChange={(event) => changeFilter("min", event.target.value)} /></label>
+          <label className="space-y-1 text-xs text-[#858078]"><span>{t("materials.maximumPrice")}</span><input type="number" min="0" className={inputClass} value={filters.max} onChange={(event) => changeFilter("max", event.target.value)} /></label>
+          <div className="flex items-end"><button type="button" className={buttonClass} onClick={() => setFilters(initialFilters)}>{t("materials.clearFilters")}</button></div>
+        </div>
+      </section>
+
+      {error && <div role="alert" className="flex flex-wrap items-center gap-3 rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-700"><span>{error}</span>{!loading && <button type="button" className={buttonClass} onClick={refresh} disabled={Boolean(pending)}>{t("materials.retry")}</button>}</div>}
+      {notice && <p role="status" className="rounded-lg border border-[#E4E0D8] bg-[#FFFEFA] p-3 text-sm">{notice}</p>}
+      {drawer && <MaterialDetailsModal key={drawer.id} materialId={drawer.id} initialEdit={isAdmin && drawer.edit} categories={categories} onClose={() => setDrawer(null)} onUpdated={() => { refresh(); setNotice(t("materials.updated")); }} />}
+      {isAdmin && showForm && <MaterialForm categories={categories} material={selectedMaterial} onCancel={() => setShowForm(false)} onCreated={() => {
+        setShowForm(false);
+        refresh();
+        setNotice(t(selectedMaterial ? "materials.updated" : "materials.created"));
+      }} />}
+      <section className="overflow-x-auto rounded-xl border border-[#E4E0D8] bg-[#FFFEFA]">
+        {loading ? <p role="status" className="p-6 text-sm text-[#858078]">{t("materials.loading")}</p> : materials && materials.length === 0 ? <p className="p-6 text-sm text-[#858078]">{t("materials.empty")}</p> : materials && filteredMaterials.length === 0 ? <p className="p-6 text-sm text-[#858078]">{t("materials.noResults")}</p> : materials && (
+          <table className="w-full min-w-[720px] text-left text-sm text-[#252525]">
+            <thead className="border-b border-[#E4E0D8] bg-[#F3F0E7] text-xs text-[#555149]"><tr>{["id", "name", "category", "brand", "status", "action"].map (column => <th key={column} scope="col" className="px-4 py-3">{t(`materials.${column}`)}</th>)}</tr></thead>
+            <tbody className="divide-y divide-[#E4E0D8]">{filteredMaterials.map((material) => <tr key={material._id} onClick={() => setDrawer({ id: material._id, edit: false })} className="cursor-pointer hover:bg-[#FAF9F6]">
+              <td className="px-4 py-3 font-medium"><button type="button" className="text-left hover:underline focus-visible:outline-2 focus-visible:outline-[#B99550]" onClick={(event) => { event.stopPropagation(); setDrawer({ id: material._id, edit: false }); }}>{material.materialId || "—"}</button></td>
+              <td className="px-4 py-3">{material.materialName || "—"}</td>
+              <td className="px-4 py-3">{material.materialCategory || "—"}{material.materialSubcategory && <span className="block text-xs text-[#858078]">{material.materialSubcategory}</span>}</td>
+              <td className="px-4 py-3">{material.brandName || "—"}</td>
+              <td className="px-4 py-3"><span className="rounded-full bg-[#E9E1D1] px-2 py-1 text-xs">{material.materialStatus === "Active" ? t("materials.active") : material.materialStatus === "Inactive" ? t("materials.inactive") : "—"}</span></td>
+              <td className="px-4 py-3">{isAdmin ? <div className="flex items-center gap-2 whitespace-nowrap"><button type="button" disabled={Boolean(pending)} className="inline-flex items-center gap-1 rounded-md border border-[#E4E0D8] px-2 py-1 text-xs font-medium text-[#555149] hover:bg-[#E9E1D1] disabled:opacity-50" onClick={(event) => { event.stopPropagation(); setDrawer({ id: material._id, edit: true }); }}><Pencil size={14} aria-hidden="true" />{t("materials.edit")}</button><button type="button" disabled={Boolean(pending)} className="inline-flex items-center gap-1 rounded-md border border-[#E4E0D8] px-2 py-1 text-xs font-medium text-[#555149] hover:bg-[#E9E1D1] disabled:opacity-50" onClick={(event) => { event.stopPropagation(); changeStatus(material); }}><Power size={14} aria-hidden="true" />{material.materialStatus === "Active" ? t("materials.deactivate") : t("materials.activate")}</button></div> : "—"}</td>
+            </tr>)}</tbody>
+          </table>
+        )}
+      </section>
+    </div>
+  );
+}

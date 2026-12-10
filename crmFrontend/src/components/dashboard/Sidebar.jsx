@@ -6,6 +6,7 @@ import {
   ClipboardList,
   FileText,
   ShieldCheck,
+  Package,
 } from "lucide-react";
 import { useTranslation } from "react-i18next";
 
@@ -58,6 +59,7 @@ function Sidebar({
         {
           name: "Quotations",
           labelKey: "navigation.quotations",
+          page: "Quotations",
           icon: FileText,
         },
       ]
@@ -76,6 +78,7 @@ function Sidebar({
         {
           name: "Quotations",
           labelKey: "navigation.quotations",
+          page: "Quotations",
           icon: FileText,
         },
       ];
@@ -155,6 +158,12 @@ function Sidebar({
         </p>
 
         <div className="space-y-1">
+          {["Admin", "Team Leader", "Sales Executive"].includes(user?.role) && renderMenuItem({
+            name: "Materials",
+            labelKey: "materials.navigation",
+            page: "Materials",
+            icon: Package,
+          })}
           {comingNextItems.map((item) =>
             renderMenuItem(item, !item.page)
           )}

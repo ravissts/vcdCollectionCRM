@@ -1,4 +1,20 @@
 {
+  "quotations": {
+    "status": "承認状況", "pending": "保留中", "approved": "承認済み", "approve": "承認", "locked": "承認後は編集できません", "edit": "見積を編集", "updated": "見積を更新しました。", "approvedMessage": "見積を承認しました。", "deletedMessage": "見積を削除しました。", "confirmDelete": "この見積を削除しますか？", "approvalHistory": "承認履歴", "noApprovalHistory": "承認履歴はありません。",
+    "title": "概算見積", "description": "資材の概算見積を確認・作成します。", "create": "見積を作成", "details": "見積の詳細", "id": "見積ID", "lead": "リードID", "customer": "顧客名", "project": "プロジェクト種別", "requirement": "要件", "area": "予定面積", "total": "概算合計", "date": "作成日", "creator": "作成者", "search": "見積、リード、顧客を検索", "allProjects": "すべてのプロジェクト種別", "loading": "見積を読み込み中...", "empty": "見積がありません。", "retry": "再試行", "selectLead": "担当リードを選択", "choose": "選択してください", "category": "資材カテゴリ", "material": "資材", "unit": "単位", "quantity": "数量", "rate": "概算単価", "amount": "概算金額", "gstRate": "GST税率", "gstAmount": "GST額", "remove": "削除", "addRow": "資材を追加", "discount": "値引額", "charges": "追加費用", "remarks": "営業担当者の備考", "subtotal": "小計", "totalGst": "GST合計", "save": "見積を保存", "saved": "見積を作成しました。", "invalid": "リードと資材を選択し、数量と金額を正しく入力してください。値引額は小計以下にしてください。", "missingGst": "この資材のGST税率が設定されていません。", "previewUnavailable": "プレビューを計算するには項目を入力してください。", "previewNote": "プレビューです。最終金額はサーバーで計算されます。", "noMaterials": "有効な資材がありません。", "noLeads": "担当リードがありません。", "loadError": "データを読み込めませんでした。", "items": "資材明細", "refresh": "更新", "close": "閉じる", "actions": "操作", "detailsEmpty": "見積の詳細がありません。"
+  },
+  "materials": {
+    "detailsTitle": "資材の詳細", "detailsLoading": "資材の詳細を読み込み中...", "detailsError": "資材の詳細を読み込めませんでした。", "detailsEmpty": "資材の詳細がありません。", "noSavedSpecifications": "保存された仕様はありません。", "otherInformation": "その他の情報", "createdBy": "作成者", "createdAt": "作成日時", "updatedAt": "更新日時", "userId": "ユーザーID: {{id}}", "rowActions": "{{name}}の操作",
+    "navigation": "資材", "title": "資材管理", "description": "資材カタログの表示と管理。",
+    "add": "資材を追加", "edit": "編集", "deactivate": "無効化", "activate": "有効化", "comingSoon": "資材フォームは準備中です",
+    "search": "資材を検索", "category": "資材カテゴリ", "subcategory": "サブカテゴリ", "brand": "ブランド", "status": "資材ステータス",
+    "allCategories": "すべてのカテゴリ", "allSubcategories": "すべてのサブカテゴリ", "allBrands": "すべてのブランド", "allStatuses": "すべてのステータス",
+    "minimumPrice": "最低販売価格", "maximumPrice": "最高販売価格", "clearFilters": "フィルターをクリア", "refresh": "更新", "retry": "再試行",
+    "loading": "資材を読み込み中...", "empty": "資材がありません。", "noResults": "条件に一致する資材がありません。", "error": "資材を読み込めませんでした。",
+    "number": "番号", "id": "資材ID", "name": "資材名", "specification": "仕様", "unit": "単位", "purchasePrice": "仕入価格", "sellingPrice": "販売価格", "gst": "GST", "action": "操作",
+    "active": "有効", "inactive": "無効", "confirmDeactivate": "{{name}}を無効にしますか？", "confirmActivate": "{{name}}を有効にしますか？", "statusUpdated": "資材のステータスを更新しました。",
+    "created": "資材を作成しました。", "updated": "資材を更新しました。", "editTitle": "資材を編集", "update": "資材を更新", "updateError": "資材を更新できませんでした。", "basicInformation": "基本情報", "dimensions": "寸法", "pricing": "価格", "specifications": "仕様", "manufacturer": "メーカー", "thickness": "厚さ", "length": "長さ", "width": "幅", "gstRate": "GST税率", "selectOption": "選択してください", "noSpecifications": "このサブカテゴリの専用項目はありません。", "save": "資材を保存", "close": "閉じる", "requiredFields": "必須項目、価格、寸法を正しく入力してください。", "saveError": "資材を作成できませんでした。"
+  },
   "app": {
     "name": "インテリア CRM"
   },

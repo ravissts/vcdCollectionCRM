@@ -1,0 +1,270 @@
+const mongoose = require("mongoose");
+const { calculateObjectSize } = require("bson");
+const Quotation = require("../models/Quotation");
+const Lead = require("../models/Lead");
+const Material = require("../models/Material");
+const User = require("../models/User");
+const { calculateQuotation } = require("../services/quotationCalculations");
+
+const roles = ["Admin", "Team Leader", "Sales Executive"];
+const createFields = ["leadId", "items", "discountAmount", "additionalCharges", "salespersonRemarks"];
+const itemFields = ["materialId", "quantity", "estimatedRate"];
+
+function sendError(res, status, message) {
+  return res.status(status).json({ success: false, message });
+}
+
+function isAllowedObject(value, fields) {
+  return value !== null && typeof value === "object" && !Array.isArray(value) &&
+    Object.keys(value).every((key) => fields.includes(key));
+}
+
+function handleError(res, error, fallback) {
+  if (error.status === 400 || error.name === "ValidationError" || error.name === "CastError") {
+    return sendError(res, 400, error.message);
+  }
+  if (error.code === 11000) return sendError(res, 409, "Quotation ID already exists");
+  return sendError(res, 500, fallback);
+}
+
+async function assignedQuotations(user, id) {
+  const match = { isDeleted: { $ne: true } };
+  if (id) match._id = new mongoose.Types.ObjectId(id);
+  return Quotation.aggregate([
+    { $match: match },
+    { $lookup: { from: Lead.collection.name, localField: "leadId", foreignField: "_id", as: "assignedLead" } },
+    { $unwind: "$assignedLead" },
+    { $match: { "assignedLead.assignedSalesPerson": new mongoose.Types.ObjectId(user.id) } },
+    { $lookup: { from: User.collection.name, localField: "createdBy", foreignField: "_id", pipeline: [{ $project: { name: 1, role: 1 } }], as: "creator" } },
+    { $set: { leadId: { _id: "$assignedLead._id", leadNumber: "$assignedLead.leadNumber", customerName: "$assignedLead.customerName", assignedSalesPerson: "$assignedLead.assignedSalesPerson" }, createdBy: { $arrayElemAt: ["$creator", 0] } } },
+    { $project: { assignedLead: 0, creator: 0 } },
+    { $sort: { createdAt: -1 } },
+  ]).readConcern("snapshot");
+}
+
+function canSalesEdit(quotation) {
+  return quotation.everApproved === false && quotation.approvalStatus === "Pending" &&
+    Array.isArray(quotation.approvalHistory) && quotation.approvalHistory.length === 0 &&
+    quotation.approvedBy == null && quotation.approvedAt == null;
+}
+
+function serializeQuotation(quotation, role) {
+  const raw = quotation.toObject ? quotation.toObject({ flattenMaps: true }) : quotation;
+  return { ...raw, canEdit: role === "Sales Executive" ? canSalesEdit(raw) : true };
+}
+
+async function createQuotation(req, res) {
+  if (req.user?.role !== "Sales Executive") return sendError(res, 403, "Only Sales Executives can create quotations");
+  if (!isAllowedObject(req.body, createFields) || !Array.isArray(req.body.items) || !req.body.items.length ||
+      req.body.items.some((item) => !isAllowedObject(item, itemFields))) {
+    return sendError(res, 400, "Submit a lead and material items with permitted fields only");
+  }
+  if (!mongoose.isObjectIdOrHexString(req.body.leadId) || req.body.items.some((item) => !mongoose.isObjectIdOrHexString(item.materialId))) {
+    return sendError(res, 400, "Invalid lead or material ID");
+  }
+  if (req.body.salespersonRemarks !== undefined && typeof req.body.salespersonRemarks !== "string") {
+    return sendError(res, 400, "Salesperson remarks must be a string");
+  }
+
+  try {
+    const ids = [...new Set(req.body.items.map((item) => String(item.materialId).toLowerCase()))];
+    const materials = await Material.find({ _id: { $in: ids }, materialStatus: "Active" }).lean();
+    const byId = new Map(materials.map((material) => [String(material._id), material]));
+    if (ids.some((id) => !byId.has(id))) return sendError(res, 400, "One or more materials are inactive or unavailable");
+    if (materials.some((material) => material.gstRate == null)) return sendError(res, 400, "GST rate is missing for one or more materials");
+
+    const items = req.body.items.map((item) => {
+      const material = byId.get(String(item.materialId).toLowerCase());
+      return {
+        materialId: material._id,
+        materialName: material.materialName,
+        materialCategory: material.materialCategory,
+        brandName: material.brandName,
+        specifications: material.specifications,
+        unitOfMeasurement: material.unitOfMeasurement,
+        quantity: item.quantity,
+        estimatedRate: item.estimatedRate === undefined ? material.sellingPrice : item.estimatedRate,
+        gstRate: material.gstRate,
+      };
+    });
+    const totals = calculateQuotation(items, req.body.discountAmount === undefined ? 0 : req.body.discountAmount, req.body.additionalCharges === undefined ? 0 : req.body.additionalCharges);
+    const quotation = await Quotation.db.transaction(async (session) => {
+      const lead = await Lead.findOneAndUpdate(
+        { _id: req.body.leadId, assignedSalesPerson: req.user.id },
+        { $inc: { __v: 1 } },
+        { session, timestamps: false, returnDocument: "after" }
+      ).lean();
+      if (!lead) workflowError(404, "Lead not found or access denied");
+      const document = new Quotation({
+        leadId: lead._id,
+        customerName: lead.customerName,
+        projectType: lead.projectType,
+        requirement: lead.requirementDescription,
+        estimatedArea: lead.requirements?.areaSqFt,
+        ...totals,
+        salespersonRemarks: req.body.salespersonRemarks,
+        createdBy: req.user.id,
+      });
+      await document.save({ session });
+      return document;
+    });
+    return res.status(201).json({ success: true, message: "Quotation created successfully", data: quotation });
+  } catch (error) {
+    return workflowResponse(res, error, "Unable to create quotation");
+  }
+}
+
+async function getAllQuotations(req, res) {
+  if (!roles.includes(req.user?.role)) return sendError(res, 403, "Access denied");
+  try {
+    const quotations = req.user.role !== "Admin" ? await assignedQuotations(req.user) : await Quotation.find({ isDeleted: { $ne: true } })
+      .populate("createdBy", "name role")
+      .populate("leadId", "leadNumber customerName assignedSalesPerson")
+      .sort({ createdAt: -1 }).lean();
+    return res.status(200).json({ success: true, totalQuotations: quotations.length, data: quotations.map((quotation) => serializeQuotation(quotation, req.user.role)) });
+  } catch (error) {
+    return handleError(res, error, "Unable to fetch quotations");
+  }
+}
+
+async function getQuotationById(req, res) {
+  if (!roles.includes(req.user?.role)) return sendError(res, 403, "Access denied");
+  if (!mongoose.isObjectIdOrHexString(req.params.id)) return sendError(res, 400, "Invalid quotation ID");
+  try {
+    const quotation = req.user.role !== "Admin" ? (await assignedQuotations(req.user, req.params.id))[0] : await Quotation.findOne({ _id: req.params.id, isDeleted: { $ne: true } })
+      .populate("createdBy", "name role")
+      .populate("leadId", "leadNumber customerName assignedSalesPerson").lean();
+    if (!quotation) return sendError(res, 404, "Quotation not found or access denied");
+    return res.status(200).json({ success: true, data: serializeQuotation(quotation, req.user.role) });
+  } catch (error) {
+    return handleError(res, error, "Unable to fetch quotation");
+  }
+}
+
+function workflowError(status, message) {
+  const error = new Error(message);
+  error.workflowStatus = status;
+  throw error;
+}
+
+function workflowResponse(res, error, fallback = "Unable to update quotation") {
+  if (error.workflowStatus) return sendError(res, error.workflowStatus, error.message);
+  return handleError(res, error, fallback);
+}
+
+function versionFilter(version) {
+  return version === 0 ? { $or: [{ __v: 0 }, { __v: { $exists: false } }] } : { __v: version };
+}
+
+async function withQuotation(req, operation) {
+  return Quotation.db.transaction(async (session) => {
+    const current = await Quotation.findOne({ _id: req.params.id, isDeleted: { $ne: true } }).session(session).lean();
+    if (!current) workflowError(404, "Quotation not found or access denied");
+    if (req.user.role !== "Admin") {
+      const result = await Lead.updateOne(
+        { _id: current.leadId, assignedSalesPerson: req.user.id },
+        { $inc: { __v: 1 } },
+        { session, timestamps: false }
+      );
+      if (!result.matchedCount) workflowError(404, "Quotation not found or access denied");
+    }
+    if ((current.__v ?? 0) !== req.body.expectedVersion) workflowError(409, "Quotation changed; reload and try again");
+    return operation(current, session);
+  });
+}
+
+function validWorkflowRequest(req, res) {
+  if (!mongoose.isObjectIdOrHexString(req.params.id)) return sendError(res, 400, "Invalid quotation ID");
+  if (!Number.isSafeInteger(req.body?.expectedVersion) || req.body.expectedVersion < 0) return sendError(res, 400, "Expected quotation version is required");
+  return null;
+}
+
+async function updateQuotation(req, res) {
+  if (!roles.includes(req.user?.role)) return sendError(res, 403, "Access denied");
+  const invalid = validWorkflowRequest(req, res);
+  if (invalid) return invalid;
+  const allowed = ["expectedVersion", "items", "discountAmount", "additionalCharges", "salespersonRemarks"];
+  if (!isAllowedObject(req.body, allowed) || !Array.isArray(req.body.items) || !req.body.items.length ||
+      req.body.items.some((item) => !isAllowedObject(item, ["itemId", "materialId", "quantity", "estimatedRate"]))) {
+    return sendError(res, 400, "Submit only editable quotation fields");
+  }
+  if (req.body.salespersonRemarks !== undefined && typeof req.body.salespersonRemarks !== "string") return sendError(res, 400, "Salesperson remarks must be a string");
+
+  try {
+    const result = await withQuotation(req, async (current, session) => {
+      if (req.user.role === "Sales Executive" && !canSalesEdit(current)) workflowError(403, "Quotation approval history must be reviewed before editing");
+      const existing = new Map(current.items.map((item) => [String(item._id), item]));
+      const seen = new Set();
+      const items = [];
+      for (const input of req.body.items) {
+        if (input.itemId) {
+          const key = String(input.itemId);
+          const previous = existing.get(key);
+          if (!previous || seen.has(key) || (input.materialId && String(input.materialId) !== String(previous.materialId))) workflowError(400, "Invalid quotation item");
+          seen.add(key);
+          items.push({ ...previous, quantity: input.quantity, estimatedRate: input.estimatedRate });
+        } else {
+          if (!mongoose.isObjectIdOrHexString(input.materialId)) workflowError(400, "Invalid material ID");
+          const material = await Material.findOne({ _id: input.materialId, materialStatus: "Active" }).session(session).lean();
+          if (!material || material.gstRate == null) workflowError(400, "Material is inactive, unavailable, or missing GST");
+          items.push({ materialId: material._id, materialName: material.materialName, materialCategory: material.materialCategory, brandName: material.brandName, specifications: material.specifications, unitOfMeasurement: material.unitOfMeasurement, quantity: input.quantity, estimatedRate: input.estimatedRate === undefined ? material.sellingPrice : input.estimatedRate, gstRate: material.gstRate });
+        }
+      }
+      const totals = calculateQuotation(items, req.body.discountAmount === undefined ? current.discountAmount : req.body.discountAmount, req.body.additionalCharges === undefined ? current.additionalCharges : req.body.additionalCharges);
+      const changes = { ...totals, salespersonRemarks: req.body.salespersonRemarks === undefined ? current.salespersonRemarks : req.body.salespersonRemarks };
+      if (current.approvalStatus === "Approved") Object.assign(changes, { approvalStatus: "Pending", everApproved: true, approvedBy: null, approvedAt: null });
+      const filter = { _id: current._id, isDeleted: { $ne: true }, ...versionFilter(req.body.expectedVersion) };
+      if (req.user.role === "Sales Executive") { filter.everApproved = false; filter.approvalStatus = { $ne: "Approved" }; }
+      const updated = await Quotation.findOneAndUpdate(filter, { $set: changes, $inc: { __v: 1 } }, { session, returnDocument: "after", runValidators: true });
+      if (!updated) workflowError(409, "Quotation changed; reload and try again");
+      return updated;
+    });
+    return res.status(200).json({ success: true, message: "Quotation updated successfully", data: result });
+  } catch (error) { return workflowResponse(res, error); }
+}
+
+async function approveQuotation(req, res) {
+  if (!["Admin", "Team Leader"].includes(req.user?.role)) return sendError(res, 403, "Access denied");
+  const invalid = validWorkflowRequest(req, res);
+  if (invalid) return invalid;
+  if (!isAllowedObject(req.body, ["expectedVersion"])) return sendError(res, 400, "Submit only expectedVersion");
+  try {
+    const result = await withQuotation(req, async (current, session) => {
+      if (current.approvalStatus === "Approved") workflowError(409, "Quotation is already approved");
+      const user = await User.findOne({ _id: req.user.id, isActive: true }).select("name").session(session).lean();
+      if (!user) workflowError(403, "Account is inactive or unavailable");
+      const approvedAt = new Date();
+      const approval = { approver: user._id, approverName: user.name, approvedAt, status: "Approved" };
+      if (calculateObjectSize(current) + calculateObjectSize(approval) + 1024 > 14 * 1024 * 1024) workflowError(409, "Approval history is too large; administrator review required");
+      const updated = await Quotation.findOneAndUpdate(
+        { _id: current._id, isDeleted: { $ne: true }, approvalStatus: { $ne: "Approved" }, ...versionFilter(req.body.expectedVersion) },
+        { $set: { approvalStatus: "Approved", everApproved: true, approvedBy: user._id, approvedAt }, $push: { approvalHistory: approval }, $inc: { __v: 1 } },
+        { session, returnDocument: "after", runValidators: true }
+      );
+      if (!updated) workflowError(409, "Quotation changed; reload and try again");
+      return updated;
+    });
+    return res.status(200).json({ success: true, message: "Quotation approved successfully", data: result });
+  } catch (error) { return workflowResponse(res, error); }
+}
+
+async function deleteQuotation(req, res) {
+  if (req.user?.role !== "Admin") return sendError(res, 403, "Access denied");
+  const invalid = validWorkflowRequest(req, res);
+  if (invalid) return invalid;
+  if (!isAllowedObject(req.body, ["expectedVersion"])) return sendError(res, 400, "Submit only expectedVersion");
+  try {
+    const result = await withQuotation(req, async (current, session) => {
+      const updated = await Quotation.findOneAndUpdate(
+        { _id: current._id, isDeleted: { $ne: true }, ...versionFilter(req.body.expectedVersion) },
+        { $set: { isDeleted: true, deletedAt: new Date(), deletedBy: req.user.id }, $inc: { __v: 1 } },
+        { session, returnDocument: "after", runValidators: true }
+      );
+      if (!updated) workflowError(409, "Quotation changed; reload and try again");
+      return updated;
+    });
+    return res.status(200).json({ success: true, message: "Quotation deleted successfully", data: { _id: result._id } });
+  } catch (error) { return workflowResponse(res, error); }
+}
+
+module.exports = { createQuotation, getAllQuotations, getQuotationById, updateQuotation, approveQuotation, deleteQuotation };
