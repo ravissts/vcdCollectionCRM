@@ -4,11 +4,18 @@ const Quotation = require("../models/Quotation");
 const Lead = require("../models/Lead");
 const Material = require("../models/Material");
 const User = require("../models/User");
-const { calculateQuotation } = require("../services/quotationCalculations");
+const MaterialCategory = require("../models/MaterialCategory");
+const MaterialSubcategory = require("../models/MaterialSubcategory");
+const MeasurementConfiguration = require("../models/MeasurementConfiguration");
+const { calculateMeasurement } = require("../services/materialMeasurement");
+const { resolveMeasurementConfiguration } = require("../services/measurementConfigurationResolver");
+const { calculateQuotation, calculateMaterialRate } = require("../services/quotationCalculations");
+const { generateQuotationPdf } = require("../services/quotationPdf");
+const { prepareDirectMeasurement } = require("./materialController");
 
 const roles = ["Admin", "Team Leader", "Sales Executive"];
 const createFields = ["leadId", "items", "discountAmount", "additionalCharges", "salespersonRemarks"];
-const itemFields = ["materialId", "quantity", "estimatedRate"];
+const itemFields = ["materialId", "quantity", "estimatedRate", "measurementValues", "calculationMethod", "dimensionUnit", "unitOfMeasurement"];
 
 function sendError(res, status, message) {
   return res.status(status).json({ success: false, message });
@@ -53,8 +60,59 @@ function serializeQuotation(quotation, role) {
   return { ...raw, canEdit: role === "Sales Executive" ? canSalesEdit(raw) : true };
 }
 
+const measurementFormulas = { AREA: "length*width*quantity", LENGTH: "length*quantity", VOLUME: "length*width*height*quantity", QUANTITY: "quantity" };
+function validatedMeasurement(config, values) {
+  try {
+    if (config?.isActive && config.calculationVersion !== 2 && measurementFormulas[config.measurementType] && (typeof config.formula !== "string" || config.formula.replace(/\s+/g, "").toLowerCase() !== measurementFormulas[config.measurementType])) throw new Error("The configured measurement formula is not supported.");
+    const result = calculateMeasurement(config, values);
+    if (result.result <= 0) throw new Error("Calculated quantity must be greater than zero.");
+    return result;
+  } catch (error) {
+    error.status = 400;
+    throw error;
+  }
+}
+
+async function newItemSnapshot(material, input, session) {
+  if (input.calculationMethod !== undefined) {
+    const measurement = directItemMeasurement(input);
+    return {
+      materialId: material._id, materialName: material.materialName, materialCategory: material.materialCategory,
+      brandName: material.brandName, specifications: material.specifications,
+      ...measurement, estimatedRate: calculateMaterialRate(material.purchasePrice, material.profitMarkup ?? 0), gstRate: material.gstRate,
+    };
+  }
+  const lean = (query) => session ? query.session(session).lean() : query.lean();
+  const category = await lean(MaterialCategory.findOne({ categoryName: material.materialCategory }));
+  const subcategory = category && material.materialSubcategory && await lean(MaterialSubcategory.findOne({ categoryId: category._id, subcategoryName: material.materialSubcategory }));
+  const baseConfig = subcategory && await lean(MeasurementConfiguration.findOne({ subcategoryId: subcategory._id }));
+  const config = resolveMeasurementConfiguration(baseConfig, material.unitOfMeasurement);
+  if (!config) { const error = new Error(`No active measurement configuration for material unit ${material.unitOfMeasurement || "(missing)"}.`); error.status = 400; throw error; }
+  const measurement = validatedMeasurement(config, input.measurementValues);
+  return {
+    materialId: material._id, materialName: material.materialName, materialCategory: material.materialCategory,
+    brandName: material.brandName, specifications: material.specifications, unitOfMeasurement: material.unitOfMeasurement,
+    quantity: measurement.result, measurementValues: measurement.values,
+    measurementSnapshot: { measurementType: config.measurementType, fields: config.fields, formula: config.formula, resultUnit: config.resultUnit, isActive: true, ...(config.calculationVersion === 2 ? { calculationVersion: 2, operands: config.operands } : {}) },
+    estimatedRate: calculateMaterialRate(material.purchasePrice, material.profitMarkup ?? 0), gstRate: material.gstRate,
+  };
+}
+
+function directItemMeasurement(input) {
+  try {
+    const values = input.measurementValues;
+    if (!values || typeof values !== "object" || Array.isArray(values)) throw new Error("Measurement values are required");
+    const result = prepareDirectMeasurement({ ...values, calculationMethod: input.calculationMethod, dimensionUnit: input.dimensionUnit, unitOfMeasurement: input.unitOfMeasurement });
+    const requiredQuantity = input.calculationMethod === "FIXED" ? 1 : (values.requiredQuantity === undefined ? 1 : values.requiredQuantity);
+    if (typeof requiredQuantity !== "number" || !Number.isFinite(requiredQuantity) || requiredQuantity <= 0) throw new Error("Required quantity must be a positive number");
+    const total = result.calculatedMeasurement * requiredQuantity;
+    if (!Number.isFinite(total) || total <= 0) throw new Error("Calculated total must be a positive finite number");
+    return { unitOfMeasurement: input.unitOfMeasurement, quantity: total, measurementValues: { ...result.measurementValues, ...(input.calculationMethod === "FIXED" ? {} : { requiredQuantity }) }, measurementSnapshot: { calculationVersion: 3, calculationMethod: input.calculationMethod, dimensionUnit: result.dimensionUnit, resultUnit: input.unitOfMeasurement } };
+  } catch (error) { error.status = 400; throw error; }
+}
+
 async function createQuotation(req, res) {
-  if (req.user?.role !== "Sales Executive") return sendError(res, 403, "Only Sales Executives can create quotations");
+  if (!roles.includes(req.user?.role)) return sendError(res, 403, "Access denied");
   if (!isAllowedObject(req.body, createFields) || !Array.isArray(req.body.items) || !req.body.items.length ||
       req.body.items.some((item) => !isAllowedObject(item, itemFields))) {
     return sendError(res, 400, "Submit a lead and material items with permitted fields only");
@@ -71,26 +129,19 @@ async function createQuotation(req, res) {
     const materials = await Material.find({ _id: { $in: ids }, materialStatus: "Active" }).lean();
     const byId = new Map(materials.map((material) => [String(material._id), material]));
     if (ids.some((id) => !byId.has(id))) return sendError(res, 400, "One or more materials are inactive or unavailable");
-    if (materials.some((material) => material.gstRate == null)) return sendError(res, 400, "GST rate is missing for one or more materials");
+    if (req.body.items.some((item) => item.calculationMethod === undefined) && materials.some((material) => material.gstRate == null)) return sendError(res, 400, "GST rate is missing for one or more materials");
 
-    const items = req.body.items.map((item) => {
-      const material = byId.get(String(item.materialId).toLowerCase());
-      return {
-        materialId: material._id,
-        materialName: material.materialName,
-        materialCategory: material.materialCategory,
-        brandName: material.brandName,
-        specifications: material.specifications,
-        unitOfMeasurement: material.unitOfMeasurement,
-        quantity: item.quantity,
-        estimatedRate: item.estimatedRate === undefined ? material.sellingPrice : item.estimatedRate,
-        gstRate: material.gstRate,
-      };
-    });
-    const totals = calculateQuotation(items, req.body.discountAmount === undefined ? 0 : req.body.discountAmount, req.body.additionalCharges === undefined ? 0 : req.body.additionalCharges);
+    const items = await Promise.all(req.body.items.map((item) => newItemSnapshot(byId.get(String(item.materialId).toLowerCase()), item)));
+    const sectionGst = items.every((item) => item.measurementSnapshot?.calculationVersion === 3);
+    if (sectionGst) for (const item of items) { item.gstRate = 18; item.measurementSnapshot.sectionGst = true; }
+    const totals = calculateQuotation(items, req.body.discountAmount === undefined ? 0 : req.body.discountAmount, req.body.additionalCharges === undefined ? 0 : req.body.additionalCharges, { sectionGst });
     const quotation = await Quotation.db.transaction(async (session) => {
+      for (const id of ids.sort()) {
+        const locked = await Material.updateOne({ _id: id, materialStatus: "Active" }, { $inc: { __v: 1 } }, { session, timestamps: false });
+        if (!locked.matchedCount) workflowError(400, "One or more materials are inactive or unavailable");
+      }
       const lead = await Lead.findOneAndUpdate(
-        { _id: req.body.leadId, assignedSalesPerson: req.user.id },
+        { _id: req.body.leadId, ...(req.user.role === "Admin" ? {} : { assignedSalesPerson: req.user.id }) },
         { $inc: { __v: 1 } },
         { session, timestamps: false, returnDocument: "after" }
       ).lean();
@@ -141,6 +192,24 @@ async function getQuotationById(req, res) {
   }
 }
 
+async function downloadQuotationPdf(req, res) {
+  if (!roles.includes(req.user?.role)) return sendError(res, 403, "Access denied");
+  if (!mongoose.isObjectIdOrHexString(req.params.id)) return sendError(res, 400, "Invalid quotation ID");
+  try {
+    const quotation = req.user.role === "Admin"
+      ? await Quotation.findOne({ _id: req.params.id, isDeleted: { $ne: true } }).lean()
+      : (await assignedQuotations(req.user, req.params.id))[0];
+    if (!quotation) return sendError(res, 404, "Quotation not found or access denied");
+    if (quotation.approvalStatus !== "Approved") return sendError(res, 400, "Only approved quotations can be downloaded");
+    const pdf = await generateQuotationPdf(quotation);
+    res.set("Content-Type", "application/pdf");
+    res.set("Content-Disposition", 'attachment; filename="quotation.pdf"');
+    return res.send(pdf);
+  } catch (error) {
+    return handleError(res, error, "Unable to generate quotation PDF");
+  }
+}
+
 function workflowError(status, message) {
   const error = new Error(message);
   error.workflowStatus = status;
@@ -185,7 +254,7 @@ async function updateQuotation(req, res) {
   if (invalid) return invalid;
   const allowed = ["expectedVersion", "items", "discountAmount", "additionalCharges", "salespersonRemarks"];
   if (!isAllowedObject(req.body, allowed) || !Array.isArray(req.body.items) || !req.body.items.length ||
-      req.body.items.some((item) => !isAllowedObject(item, ["itemId", "materialId", "quantity", "estimatedRate"]))) {
+      req.body.items.some((item) => !isAllowedObject(item, ["itemId", ...itemFields]))) {
     return sendError(res, 400, "Submit only editable quotation fields");
   }
   if (req.body.salespersonRemarks !== undefined && typeof req.body.salespersonRemarks !== "string") return sendError(res, 400, "Salesperson remarks must be a string");
@@ -202,15 +271,29 @@ async function updateQuotation(req, res) {
           const previous = existing.get(key);
           if (!previous || seen.has(key) || (input.materialId && String(input.materialId) !== String(previous.materialId))) workflowError(400, "Invalid quotation item");
           seen.add(key);
-          items.push({ ...previous, quantity: input.quantity, estimatedRate: input.estimatedRate });
+          if (input.calculationMethod !== undefined) {
+            items.push({ ...previous, ...directItemMeasurement(input) });
+          } else if (previous.measurementSnapshot?.calculationVersion === 3) {
+            workflowError(400, "Calculation method and measurement values are required");
+          } else if (previous.measurementSnapshot) {
+            const measurement = validatedMeasurement(previous.measurementSnapshot, input.measurementValues ?? previous.measurementValues);
+            items.push({ ...previous, quantity: measurement.result, measurementValues: measurement.values });
+          } else {
+            if (input.measurementValues !== undefined) workflowError(400, "Legacy quotation items cannot accept measurement values");
+            items.push({ ...previous, quantity: input.quantity });
+          }
         } else {
           if (!mongoose.isObjectIdOrHexString(input.materialId)) workflowError(400, "Invalid material ID");
           const material = await Material.findOne({ _id: input.materialId, materialStatus: "Active" }).session(session).lean();
-          if (!material || material.gstRate == null) workflowError(400, "Material is inactive, unavailable, or missing GST");
-          items.push({ materialId: material._id, materialName: material.materialName, materialCategory: material.materialCategory, brandName: material.brandName, specifications: material.specifications, unitOfMeasurement: material.unitOfMeasurement, quantity: input.quantity, estimatedRate: input.estimatedRate === undefined ? material.sellingPrice : input.estimatedRate, gstRate: material.gstRate });
+          if (!material || (material.gstRate == null && !current.items.every((item) => item.measurementSnapshot?.sectionGst))) workflowError(400, "Material is inactive, unavailable, or missing GST");
+          const locked = await Material.updateOne({ _id: material._id, materialStatus: "Active" }, { $inc: { __v: 1 } }, { session, timestamps: false });
+          if (!locked.matchedCount) workflowError(400, "Material is inactive or unavailable");
+          items.push(await newItemSnapshot(material, input, session));
         }
       }
-      const totals = calculateQuotation(items, req.body.discountAmount === undefined ? current.discountAmount : req.body.discountAmount, req.body.additionalCharges === undefined ? current.additionalCharges : req.body.additionalCharges);
+      const sectionGst = current.items.length > 0 && current.items.every((item) => item.measurementSnapshot?.sectionGst);
+      if (sectionGst) for (const item of items) { item.gstRate = 18; if (item.measurementSnapshot) item.measurementSnapshot.sectionGst = true; }
+      const totals = calculateQuotation(items, req.body.discountAmount === undefined ? current.discountAmount : req.body.discountAmount, req.body.additionalCharges === undefined ? current.additionalCharges : req.body.additionalCharges, { sectionGst });
       const changes = { ...totals, salespersonRemarks: req.body.salespersonRemarks === undefined ? current.salespersonRemarks : req.body.salespersonRemarks };
       if (current.approvalStatus === "Approved") Object.assign(changes, { approvalStatus: "Pending", everApproved: true, approvedBy: null, approvedAt: null });
       const filter = { _id: current._id, isDeleted: { $ne: true }, ...versionFilter(req.body.expectedVersion) };
@@ -267,4 +350,4 @@ async function deleteQuotation(req, res) {
   } catch (error) { return workflowResponse(res, error); }
 }
 
-module.exports = { createQuotation, getAllQuotations, getQuotationById, updateQuotation, approveQuotation, deleteQuotation };
+module.exports = { createQuotation, getAllQuotations, getQuotationById, downloadQuotationPdf, updateQuotation, approveQuotation, deleteQuotation };

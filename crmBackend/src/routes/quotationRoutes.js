@@ -2,7 +2,7 @@ const express = require("express");
 const mongoose = require("mongoose");
 const authMiddleware = require("../middleware/authMiddleware");
 const User = require("../models/User");
-const { createQuotation, getAllQuotations, getQuotationById, updateQuotation, approveQuotation, deleteQuotation } = require("../controllers/quotationController");
+const { createQuotation, getAllQuotations, getQuotationById, downloadQuotationPdf, updateQuotation, approveQuotation, deleteQuotation } = require("../controllers/quotationController");
 
 const router = express.Router();
 
@@ -22,6 +22,7 @@ router.use(authMiddleware, async (req, res, next) => {
 
 router.post("/", createQuotation);
 router.get("/", getAllQuotations);
+router.get("/:id/pdf", downloadQuotationPdf);
 router.get("/:id", getQuotationById);
 router.put("/:id", updateQuotation);
 router.patch("/:id/approve", approveQuotation);

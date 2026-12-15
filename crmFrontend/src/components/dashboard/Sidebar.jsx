@@ -9,6 +9,7 @@ import {
   Package,
 } from "lucide-react";
 import { useTranslation } from "react-i18next";
+import brandLogo from "../../assets/italian-bagga-transparent.png";
 
 function Sidebar({
   activePage = "Leads",
@@ -114,9 +115,7 @@ function Sidebar({
 
       {/* Brand */}
       <div className="flex items-center gap-3 px-2 mb-10">
-        <div className="w-9 h-9 rounded-lg bg-[#B99550] flex items-center justify-center text-[#24231F] font-bold text-lg">
-          I
-        </div>
+        <img src={brandLogo} alt="Italian Bagga by VCD Collections" className="h-16 w-20 shrink-0 object-contain" />
 
         <div>
           <h1 className="text-[18px] font-bold tracking-tight text-white">

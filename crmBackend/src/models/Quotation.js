@@ -15,6 +15,8 @@ const quotationItemSchema = new mongoose.Schema({
   brandName: { type: String, trim: true },
   specifications: { type: Map, of: mongoose.Schema.Types.Mixed, default: () => ({}) },
   unitOfMeasurement: { type: String, required: true, trim: true },
+  measurementValues: { type: Map, of: Number, default: undefined },
+  measurementSnapshot: { type: mongoose.Schema.Types.Mixed, default: undefined },
   quantity: { ...nonNegativeNumber, min: [Number.MIN_VALUE, "Quantity must be greater than zero"] },
   estimatedRate: { ...nonNegativeNumber },
   estimatedAmount: { ...nonNegativeNumber },

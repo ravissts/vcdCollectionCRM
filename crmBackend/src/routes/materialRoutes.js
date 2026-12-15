@@ -3,10 +3,12 @@ const router = express.Router();
 
 const {
   createMaterial,
+  getMaterialUnits,
   getAllMaterials,
   getMaterialById,
   updateMaterial,
   updateMaterialStatus,
+  deleteMaterial,
 } = require("../controllers/materialController");
 
 const authMiddleware = require("../middleware/authMiddleware");
@@ -32,8 +34,10 @@ router.use(authMiddleware, async (req, res, next) => {
 
 router.post("/", createMaterial);
 router.get("/", getAllMaterials);
+router.get("/units", getMaterialUnits);
 router.patch("/:id/status", updateMaterialStatus);
 router.get("/:id", getMaterialById);
 router.put("/:id", updateMaterial);
+router.delete("/:id", deleteMaterial);
 
 module.exports = router;

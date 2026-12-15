@@ -32,7 +32,13 @@ function amount(value, label) {
   return safe(rounded(number.numerator * 100n, number.denominator), label);
 }
 
-function calculateQuotation(items, discountAmount, additionalCharges) {
+function calculateMaterialRate(purchasePrice, profitMarkup = 0) {
+  const price = decimal(purchasePrice, "Purchase price");
+  const markup = decimal(profitMarkup, "Profit markup");
+  return Number(safe(rounded(price.numerator * (markup.denominator * 100n + markup.numerator), price.denominator * markup.denominator), "Quotation rate")) / 100;
+}
+
+function calculateQuotation(items, discountAmount, additionalCharges, options = {}) {
   const rows = items.map((item) => {
     const quantity = decimal(item.quantity, "Quantity", true);
     const rate = amount(item.estimatedRate, "Estimated rate");
@@ -57,10 +63,30 @@ function calculateQuotation(items, discountAmount, additionalCharges) {
     remaining -= 1n;
   }
 
+  let sectionTaxes;
+  if (options.sectionGst) {
+    sectionTaxes = rows.map(() => 0n);
+    for (const section of ["A", "B"]) {
+      const indices = rows.map((row, index) => ({ row, index })).filter(({ row }) => (row.measurementSnapshot?.calculationMethod === "FIXED" ? "B" : "A") === section);
+      const taxable = indices.reduce((sum, { row, index }) => sum + row.estimatedAmount - allocations[index].cents, 0n);
+      const tax = 2n * rounded(taxable * 9n, 100n);
+      const shares = indices.map(({ row, index }) => {
+        const amount = row.estimatedAmount - allocations[index].cents;
+        return { index, cents: taxable ? tax * amount / taxable : 0n, remainder: taxable ? tax * amount % taxable : 0n };
+      });
+      let remainder = tax - shares.reduce((sum, share) => sum + share.cents, 0n);
+      for (const share of [...shares].sort((a, b) => a.remainder === b.remainder ? a.index - b.index : a.remainder > b.remainder ? -1 : 1)) {
+        if (!remainder) break;
+        share.cents += 1n; remainder -= 1n;
+      }
+      for (const share of shares) sectionTaxes[share.index] = share.cents;
+    }
+  }
+
   let totalGst = 0n;
   const calculatedItems = rows.map(({ gst, estimatedAmount, ...item }, index) => {
     const taxable = estimatedAmount - allocations[index].cents;
-    const tax = safe(rounded(taxable * gst.numerator, gst.denominator * 100n), "GST amount");
+    const tax = safe(sectionTaxes ? sectionTaxes[index] : rounded(taxable * gst.numerator, gst.denominator * 100n), "GST amount");
     totalGst = safe(totalGst + tax, "Total GST");
     return { ...item, estimatedAmount: Number(estimatedAmount) / 100, allocatedDiscount: Number(allocations[index].cents) / 100, taxableAmount: Number(taxable) / 100, gstAmount: Number(tax) / 100 };
   });
@@ -68,4 +94,4 @@ function calculateQuotation(items, discountAmount, additionalCharges) {
   return { items: calculatedItems, subtotal: Number(subtotal) / 100, discountAmount: Number(discount) / 100, totalGst: Number(totalGst) / 100, additionalCharges: Number(charges) / 100, totalEstimatedCost: Number(total) / 100 };
 }
 
-module.exports = { calculateQuotation };
+module.exports = { calculateQuotation, calculateMaterialRate };

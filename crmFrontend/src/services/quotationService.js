@@ -6,3 +6,5 @@ export const createQuotation = (data) => api("/quotations", { method: "POST", bo
 export const updateQuotation = (id, data) => api(`/quotations/${id}`, { method: "PUT", body: JSON.stringify(data) });
 export const approveQuotation = (id, expectedVersion) => api(`/quotations/${id}/approve`, { method: "PATCH", body: JSON.stringify({ expectedVersion }) });
 export const deleteQuotation = (id, expectedVersion) => api(`/quotations/${id}`, { method: "DELETE", body: JSON.stringify({ expectedVersion }) });
+
+export const downloadQuotationPdf = (id) => api(`/quotations/${id}/pdf`, { responseType: "blob" });

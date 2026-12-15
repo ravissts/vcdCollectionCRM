@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { getAllQuotations, getQuotationById, approveQuotation, deleteQuotation } from "../services/quotationService";
+import { getAllQuotations, getQuotationById, approveQuotation, deleteQuotation, downloadQuotationPdf } from "../services/quotationService";
 import QuotationForm from "../components/quotations/QuotationForm";
 import QuotationDetails from "../components/quotations/QuotationDetails";
 
@@ -43,6 +43,17 @@ export default function Quotations({ user }) {
       if (kind === "edit") {
         const { data } = await getQuotationById(quotation._id);
         setEditing(data);
+      } else if (kind === "pdf") {
+        const blob = await downloadQuotationPdf(quotation._id);
+        const url = URL.createObjectURL(blob);
+        try {
+          const link = document.createElement("a");
+          link.href = url;
+          link.download = "quotation.pdf";
+          document.body.appendChild(link);
+          link.click();
+          link.remove();
+        } finally { URL.revokeObjectURL(url); }
       } else {
         if (kind === "approve") await approveQuotation(quotation._id, quotation.__v ?? 0);
         else await deleteQuotation(quotation._id, quotation.__v ?? 0);
@@ -54,9 +65,9 @@ export default function Quotations({ user }) {
   }
   const projects = [...new Set((quotations || []).map((quotation) => quotation.projectType).filter(Boolean))].sort();
   const shown = (quotations || []).filter((quotation) => (!project || quotation.projectType === project) && [quotation.quotationId, quotation.leadId?.leadNumber, quotation.customerName].some((value) => String(value || "").toLowerCase().includes(search.trim().toLowerCase())));
-  return <div className="space-y-4"><div className="flex flex-wrap items-center justify-between gap-3"><div><h1 className="text-xl font-semibold">{t("quotations.title")}</h1><p className="text-sm text-[#858078]">{t("quotations.description")}</p></div><div className="flex gap-2"><button type="button" onClick={refresh} disabled={loading} className={buttonClass}>{t("quotations.refresh")}</button>{user?.role === "Sales Executive" && !creating && <button type="button" onClick={() => setCreating(true)} className={`${buttonClass} bg-[#24231F] text-white`}>+ {t("quotations.create")}</button>}</div></div>
+  return <div className="space-y-4"><div className="flex flex-wrap items-center justify-between gap-3"><div><h1 className="text-xl font-semibold">{t("quotations.title")}</h1><p className="text-sm text-[#858078]">{t("quotations.description")}</p></div><div className="flex gap-2"><button type="button" onClick={refresh} disabled={loading} className={buttonClass}>{t("quotations.refresh")}</button>{["Admin", "Team Leader", "Sales Executive"].includes(user?.role) && !creating && <button type="button" onClick={() => setCreating(true)} className={`${buttonClass} bg-[#24231F] text-white`}>+ {t("quotations.create")}</button>}</div></div>
     {notice && <p role="status" className="rounded-lg border border-[#E4E0D8] bg-[#FFFEFA] p-3 text-sm">{notice}</p>}
-    {creating && user?.role === "Sales Executive" && <QuotationForm user={user} onCancel={() => setCreating(false)} onCreated={() => { setCreating(false); refresh(); setNotice(t("quotations.saved")); }} />}
+    {creating && ["Admin", "Team Leader", "Sales Executive"].includes(user?.role) && <QuotationForm user={user} onCancel={() => setCreating(false)} onCreated={() => { setCreating(false); refresh(); setNotice(t("quotations.saved")); }} />}
     {editing && <QuotationForm key={editing._id} user={user} quotation={editing} onCancel={() => setEditing(null)} onCreated={() => { setEditing(null); refresh(); setNotice(t("quotations.updated")); }} />}
     <div className="flex flex-wrap gap-3 rounded-xl border border-[#E4E0D8] bg-[#FFFEFA] p-4"><input aria-label={t("quotations.search")} placeholder={t("quotations.search")} value={search} onChange={(event) => setSearch(event.target.value)} className="min-w-[220px] flex-1 rounded-lg border border-[#E4E0D8] px-3 py-2 text-sm" /><select aria-label={t("quotations.project")} value={project} onChange={(event) => setProject(event.target.value)} className="rounded-lg border border-[#E4E0D8] bg-white px-3 py-2 text-sm"><option value="">{t("quotations.allProjects")}</option>{projects.map((value) => <option key={value}>{value}</option>)}</select></div>
     {error && <div role="alert" className="rounded-lg bg-red-50 p-3 text-sm text-red-700">{error} <button type="button" onClick={refresh} className={buttonClass}>{t("quotations.retry")}</button></div>}
@@ -80,6 +91,7 @@ export default function Quotations({ user }) {
                 <td className="px-3 py-3"><div className="flex items-center gap-3 whitespace-nowrap text-sm">
                   <button type="button" className="text-[#555149] hover:text-[#A1844B]" onClick={() => setViewId(quotation._id)}>{t("common.view")}</button>
                   {canEdit && <button type="button" disabled={pending} className="text-[#555149] hover:text-[#A1844B] disabled:opacity-50" onClick={() => action(quotation, "edit")}>{t("common.edit")}</button>}
+                  {["Admin", "Team Leader", "Sales Executive"].includes(user?.role) && quotation.approvalStatus === "Approved" && <button type="button" disabled={pending} className="text-[#555149] hover:text-[#A1844B] disabled:opacity-50" onClick={() => action(quotation, "pdf")}>{t("quotations.downloadPdf")}</button>}
                   {privileged && quotation.approvalStatus !== "Approved" && <button type="button" disabled={pending} className="text-[#555149] hover:text-[#A1844B] disabled:opacity-50" onClick={() => action(quotation, "approve")}>{t("quotations.approve")}</button>}
                   {user?.role === "Admin" && <button type="button" disabled={pending} className="text-[#858078] hover:text-red-700 disabled:opacity-50" onClick={() => action(quotation, "delete")}>{t("common.delete")}</button>}
                 </div></td>

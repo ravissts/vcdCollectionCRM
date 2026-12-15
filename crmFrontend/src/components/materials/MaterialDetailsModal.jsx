@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { getMaterialById } from "../../services/materialService";
+import { getMeasurementConfigurationById } from "../../services/materialCategoryService";
 import MaterialForm from "./MaterialForm";
 
 const currency = new Intl.NumberFormat("en-IN", { style: "currency", currency: "INR" });
@@ -31,6 +32,9 @@ export default function MaterialDetailsModal({ materialId, onClose, categories, 
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [editing, setEditing] = useState(initialEdit);
+  const [measurementConfig, setMeasurementConfig] = useState(null);
+  const [measurementConfigError, setMeasurementConfigError] = useState(false);
+  const configurationId = material?.measurementConfiguration?._id || material?.measurementConfiguration;
 
   useEffect(() => {
     const dialog = dialogRef.current;
@@ -47,12 +51,29 @@ export default function MaterialDetailsModal({ materialId, onClose, categories, 
     return () => { current = false; };
   }, [materialId]);
 
-  const specifications = material?.specifications && typeof material.specifications === "object" && !Array.isArray(material.specifications)
-    ? Object.entries(material.specifications) : [];
+  useEffect(() => {
+    let current = true;
+    setMeasurementConfig(null);
+    setMeasurementConfigError(false);
+    if (configurationId) getMeasurementConfigurationById(configurationId)
+      .then(({ data }) => { if (current) setMeasurementConfig(data); })
+      .catch(() => { if (current) setMeasurementConfigError(true); });
+    return () => { current = false; };
+  }, [configurationId]);
+
   const status = material?.materialStatus === "Active" ? t("materials.active") : material?.materialStatus === "Inactive" ? t("materials.inactive") : material?.materialStatus;
   const creator = typeof material?.createdBy === "object" && material.createdBy !== null
     ? material.createdBy.name || (material.createdBy._id ? t("materials.userId", { id: material.createdBy._id }) : "-")
     : material?.createdBy ? t("materials.userId", { id: material.createdBy }) : "-";
+  const measurementValues = material?.measurementValues && typeof material.measurementValues === "object" ? Object.entries(material.measurementValues) : [];
+  const dimensionEntries = measurementValues.length ? [
+    ...measurementValues.map(([key, value]) => {
+      const field = measurementConfig?.fields?.find((item) => item.fieldKey === key);
+      return [field ? `${field.label}${field.unit ? ` (${field.unit})` : ""}` : key, value];
+    }),
+    ...(material.calculatedMeasurement != null ? [["Calculated measurement", `${material.calculatedMeasurement}${material.measurementResultUnit ? ` ${material.measurementResultUnit}` : ""}`]] : []),
+    [t("materials.unit"), material.unitOfMeasurement],
+  ] : [[t("materials.thickness"), material?.thickness], [t("materials.length"), material?.length], [t("materials.width"), material?.width], ...(material?.calculatedMeasurement != null ? [["Calculated measurement", `${material.calculatedMeasurement}${material.measurementResultUnit ? ` ${material.measurementResultUnit}` : ""}`]] : []), [t("materials.unit"), material?.unitOfMeasurement]];
 
   return (
     <dialog ref={dialogRef} aria-labelledby="material-details-title" onCancel={(event) => { event.preventDefault(); if (!editing || !material) onClose(); }} className="fixed inset-y-0 left-auto right-0 m-0 h-dvh max-h-none w-full max-w-[760px] overflow-y-auto border-l border-[#E4E0D8] bg-[#FFFEFA] p-0 text-[#252525] shadow-xl backdrop:bg-black/50">
@@ -61,9 +82,9 @@ export default function MaterialDetailsModal({ materialId, onClose, categories, 
       <div className="space-y-6 p-5">
         {loading ? <p role="status" className="text-sm text-[#858078]">{t("materials.detailsLoading")}</p> : error ? <p role="alert" className="rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-700">{t("materials.detailsError")} {error}</p> : !material ? <p className="text-sm text-[#858078]">{t("materials.detailsEmpty")}</p> : <>
           <DetailsSection title={t("materials.basicInformation")} entries={[[t("materials.id"), material.materialId], [t("materials.name"), material.materialName], [t("materials.category"), material.materialCategory], [t("materials.subcategory"), material.materialSubcategory], [t("materials.brand"), material.brandName], [t("materials.manufacturer"), material.manufacturer]]} />
-          <DetailsSection title={t("materials.dimensions")} entries={[[t("materials.thickness"), material.thickness], [t("materials.length"), material.length], [t("materials.width"), material.width], [t("materials.unit"), material.unitOfMeasurement]]} />
+          <DetailsSection title={t("materials.dimensions")} entries={dimensionEntries} />
+          {measurementConfigError && <p role="status" className="text-sm text-[#858078]">Measurement labels are unavailable; saved field keys are shown.</p>}
           <DetailsSection title={t("materials.pricing")} entries={[[t("materials.purchasePrice"), price(material.purchasePrice)], [t("materials.sellingPrice"), price(material.sellingPrice)], [t("materials.gstRate"), material.gstRate == null || material.gstRate === "" ? "-" : `${material.gstRate}%`]]} />
-          {specifications.length ? <DetailsSection title={t("materials.specifications")} entries={specifications} /> : <section><h3 className="font-semibold">{t("materials.specifications")}</h3><p className="mt-3 text-sm text-[#858078]">{t("materials.noSavedSpecifications")}</p></section>}
           <DetailsSection title={t("materials.otherInformation")} entries={[[t("materials.status"), status], [t("materials.createdBy"), creator], [t("materials.createdAt"), date(material.createdAt, i18n.language)], [t("materials.updatedAt"), date(material.updatedAt, i18n.language)]]} />
         </>}
       </div>
