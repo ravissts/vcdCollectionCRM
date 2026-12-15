@@ -6,8 +6,10 @@ import {
   ClipboardList,
   FileText,
   ShieldCheck,
+  Package,
 } from "lucide-react";
 import { useTranslation } from "react-i18next";
+import brandLogo from "../../assets/italian-bagga-transparent.png";
 
 function Sidebar({
   activePage = "Leads",
@@ -58,6 +60,7 @@ function Sidebar({
         {
           name: "Quotations",
           labelKey: "navigation.quotations",
+          page: "Quotations",
           icon: FileText,
         },
       ]
@@ -76,6 +79,7 @@ function Sidebar({
         {
           name: "Quotations",
           labelKey: "navigation.quotations",
+          page: "Quotations",
           icon: FileText,
         },
       ];
@@ -111,9 +115,7 @@ function Sidebar({
 
       {/* Brand */}
       <div className="flex items-center gap-3 px-2 mb-10">
-        <div className="w-9 h-9 rounded-lg bg-[#B99550] flex items-center justify-center text-[#24231F] font-bold text-lg">
-          I
-        </div>
+        <img src={brandLogo} alt="Italian Bagga by VCD Collections" className="h-16 w-20 shrink-0 object-contain" />
 
         <div>
           <h1 className="text-[18px] font-bold tracking-tight text-white">
@@ -155,6 +157,12 @@ function Sidebar({
         </p>
 
         <div className="space-y-1">
+          {["Admin", "Team Leader", "Sales Executive"].includes(user?.role) && renderMenuItem({
+            name: "Materials",
+            labelKey: "materials.navigation",
+            page: "Materials",
+            icon: Package,
+          })}
           {comingNextItems.map((item) =>
             renderMenuItem(item, !item.page)
           )}

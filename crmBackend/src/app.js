@@ -11,6 +11,9 @@ const leadImportRoutes = require("./routes/leadImportRoutes");
 const userRoutes = require("./routes/userRoutes");
 const followUpRoutes = require("./routes/followUpRoutes");
 const roleRoutes = require("./routes/roleRoutes");
+const materialRoutes = require("./routes/materialRoutes");
+const quotationRoutes = require("./routes/quotationRoutes");
+const materialCategoryRoutes = require("./routes/materialCategoryRoutes");
 
 // Middleware
 app.use(cors());
@@ -31,4 +34,7 @@ app.use("/api/leads", leadRoutes);
 app.use("/api/users", userRoutes);
 app.use("/api/follow-ups", followUpRoutes);
 app.use("/api/roles", roleRoutes);
+app.use("/api/materials", materialRoutes);
+app.use("/api/quotations", quotationRoutes);
+app.use("/api/material-categories", materialCategoryRoutes);
 module.exports = app;

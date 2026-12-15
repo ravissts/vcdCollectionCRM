@@ -11,6 +11,8 @@ import ImportLeads from "../../pages/ImportLeads";
 import SalesExecutiveDashboard from "../../pages/SalesExecutiveDashboard";
 import FollowUps from "../../pages/FollowUps";
 import RoleManagement from "../../pages/RoleManagement";
+import Materials from "../../pages/Materials";
+import Quotations from "../../pages/Quotations";
 
 const pageHeadingKeys = {
   Dashboard: "common.dashboard",
@@ -19,6 +21,8 @@ const pageHeadingKeys = {
   "Sales Team": "common.salesTeam",
   "Follow-ups": "navigation.followUps",
   "Role & Permissions": "Role & Permissions",
+  Materials: "materials.title",
+  Quotations: "quotations.title",
 };
 
 function DashboardLayout({ user, onLogout }) {
@@ -55,6 +59,12 @@ function DashboardLayout({ user, onLogout }) {
 
       case "Follow-ups":
         return <FollowUps user={user} />;
+
+      case "Materials":
+        return <Materials user={user} />;
+
+      case "Quotations":
+        return <Quotations user={user} />;
 
       default:
         return null;

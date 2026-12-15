@@ -6,7 +6,7 @@
   "scripts": {
     "start": "node src/server.js",
     "dev": "nodemon src/server.js",
-    "test": "node --test test/lead-activity.test.js"
+    "test": "node --test test/lead-activity.test.js test/quotation.test.js test/quotation-workflow.test.js test/quotation-pdf.test.js"
   },
   "keywords": [],
   "author": "",
@@ -20,6 +20,7 @@
     "jsonwebtoken": "^9.0.3",
     "mongoose": "^9.13.2",
     "multer": "^2.5.0",
+    "pdfkit": "^0.21.0",
     "xlsx": "^0.18.5"
   },
   "devDependencies": {

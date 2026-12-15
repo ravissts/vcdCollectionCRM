@@ -1,4 +1,4 @@
-import { leadDate, leadLocale, leadValueLabel } from "./leadDisplay";
+import { leadLocale, leadValueLabel } from "./leadDisplay";
 import { useTranslation } from "react-i18next";
 function LeadsTable({
   leads = [],
@@ -15,12 +15,10 @@ function LeadsTable({
     "leads.fields.leadNumber",
     "leads.fields.customer",
     "leads.fields.mobileNumber",
-    "leads.fields.propertyType",
     "leads.fields.projectType",
     "leads.budget",
     "leads.fields.assignedSalesPerson",
     "leads.fields.leadStatus",
-    "leads.fields.enquiryDate",
     "common.actions",
   ];
 
@@ -38,7 +36,7 @@ function LeadsTable({
 
       {/* Table */}
       <div className="overflow-x-auto">
-        <table className="w-full min-w-[1200px] text-left">
+        <table className="w-full min-w-[850px] text-left">
           <thead className="bg-[#F3F0E7]">
             <tr>
               {selection && (
@@ -59,7 +57,7 @@ function LeadsTable({
               {columns.map((column) => (
                 <th
                   key={column}
-                  className="px-4 py-3 text-xs font-semibold text-[#555149] whitespace-nowrap"
+                  className="px-3 py-3 text-xs font-semibold text-[#555149] whitespace-nowrap"
                 >
                   {t(column)}
                 </th>
@@ -86,45 +84,35 @@ function LeadsTable({
                       />
                     </td>
                   )}
-                  <td className="px-4 py-4 text-sm font-medium text-[#252525]">
+                  <td className="px-3 py-3 text-sm font-medium text-[#252525]">
                     {lead.leadNumber || "-"}
                   </td>
 
-                  <td className="px-4 py-4 text-sm text-[#252525]">
+                  <td className="px-3 py-3 text-sm text-[#252525]">
                     {lead.customerName || "-"}
                   </td>
 
-                  <td className="px-4 py-4 text-sm text-[#555149]">
+                  <td className="px-3 py-3 text-sm text-[#555149]">
                     {lead.mobileNumber || "-"}
                   </td>
 
-                  <td className="px-4 py-4 text-sm text-[#555149]">
-                    {leadValueLabel(t, "propertyType", lead.propertyType) || "-"}
-                  </td>
-
-                  <td className="px-4 py-4 text-sm text-[#555149]">
+                  <td className="px-3 py-3 text-sm text-[#555149]">
                     {lead.projectType || "-"}
                   </td>
 
-                  <td className="px-4 py-4 text-sm text-[#555149]">
+                  <td className="px-3 py-3 text-sm text-[#555149]">
                     {lead.estimatedProjectBudget == null ? "-" : number.format(lead.estimatedProjectBudget)}
                   </td>
 
-                  <td className="px-4 py-4 text-sm text-[#555149]">
+                  <td className="px-3 py-3 text-sm text-[#555149]">
                     {lead.assignedSalesPerson?.name || "-"}
                   </td>
 
-                  <td className="px-4 py-4 text-sm text-[#555149]">
+                  <td className="px-3 py-3 text-sm text-[#555149]">
                     {leadValueLabel(t, "leadStatus", lead.leadStatus) || "-"}
                   </td>
 
-                  <td className="px-4 py-4 text-sm text-[#555149]">
-                    {lead.enquiryDate
-                      ? leadDate(lead.enquiryDate, locale)
-                      : "-"}
-                  </td>
-
-                  <td className="px-4 py-4">
+                  <td className="px-3 py-3">
                     <div className="flex items-center gap-3 text-sm whitespace-nowrap" onClick={(event) => event.stopPropagation()}>
                       <button
                         type="button"

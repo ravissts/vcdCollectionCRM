@@ -2,6 +2,7 @@
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { loginUser } from "../services/authService";
+import brandLogo from "../assets/italian-bagga-transparent.png";
 
 const loginErrorKeys = new Map([
   ["Email, password and role are required", "login.errors.required"],
@@ -54,6 +55,7 @@ function Login({ onLogin }) {
 
         {/* Heading */}
         <div className="mb-5">
+          <img src={brandLogo} alt="Italian Bagga by VCD Collections" className="mb-3 h-24 w-32 object-contain" />
           <h1 className="text-[23px] font-bold text-[#252525] tracking-tight">
             {t("app.name")}
           </h1>
