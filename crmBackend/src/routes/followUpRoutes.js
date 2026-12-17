@@ -10,11 +10,13 @@ const {
 } = require("../controllers/followUpController");
 
 const authMiddleware = require("../middleware/authMiddleware");
+const { ensureLegacyWorkspaces } = require("../services/legacyLeadWorkspace");
+router.use(authMiddleware, ensureLegacyWorkspaces);
 
 // Protected Follow-Up APIs
-router.post("/", authMiddleware, createFollowUp);
-router.get("/", authMiddleware, getAllFollowUps);
-router.get("/:id", authMiddleware, getSingleFollowUp);
-router.put("/:id", authMiddleware, updateFollowUp);
+router.post("/", createFollowUp);
+router.get("/", getAllFollowUps);
+router.get("/:id", getSingleFollowUp);
+router.put("/:id", updateFollowUp);
 
 module.exports = router;

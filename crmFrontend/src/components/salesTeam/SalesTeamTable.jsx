@@ -7,6 +7,7 @@ function SalesTeamTable({
   onToggleStatus,
   updatingStatusId,
   loggedInUserId,
+  teamLeaderRowNavigation = false,
 }) {
   const columns = [
     "Employee Name",
@@ -52,11 +53,21 @@ function SalesTeamTable({
               users.map((user) => {
                 const isCurrentUser = user._id === loggedInUserId;
                 const isUpdating = updatingStatusId === user._id;
+                const canOpenRow = teamLeaderRowNavigation && user.role === "Sales Executive";
 
                 return (
                   <tr
                     key={user._id}
-                    className="hover:bg-[#FAF9F6] transition-colors"
+                    tabIndex={canOpenRow ? 0 : undefined}
+                    aria-label={canOpenRow ? `View ${user.name || "Sales Executive"} details` : undefined}
+                    onClick={canOpenRow ? () => onView?.(user) : undefined}
+                    onKeyDown={canOpenRow ? (event) => {
+                      if (event.target === event.currentTarget && (event.key === "Enter" || event.key === " ")) {
+                        event.preventDefault();
+                        onView?.(user);
+                      }
+                    } : undefined}
+                    className={`hover:bg-[#FAF9F6] transition-colors ${canOpenRow ? "cursor-pointer focus-visible:outline-2 focus-visible:outline-[#B99550]" : ""}`}
                   >
                     <td className="px-3 py-2.5 text-xs font-medium text-[#252525] whitespace-nowrap">
                       {user.name || "-"}
@@ -83,6 +94,7 @@ function SalesTeamTable({
                       <select
                         value={user.isActive ? "Active" : "Inactive"}
                         onChange={() => onToggleStatus?.(user)}
+                        onClick={(event) => event.stopPropagation()}
                         disabled={isCurrentUser || isUpdating}
                         title={
                           isCurrentUser
@@ -111,7 +123,7 @@ function SalesTeamTable({
                       <div className="flex items-center gap-2.5 text-xs whitespace-nowrap">
                         <button
                           type="button"
-                          onClick={() => onView?.(user)}
+                          onClick={(event) => { event.stopPropagation(); onView?.(user); }}
                           className="text-[#555149] hover:text-[#A1844B] font-medium"
                         >
                           View
@@ -119,7 +131,7 @@ function SalesTeamTable({
 
                         <button
                           type="button"
-                          onClick={() => onEdit?.(user)}
+                          onClick={(event) => { event.stopPropagation(); onEdit?.(user); }}
                           className="text-[#555149] hover:text-[#A1844B] font-medium"
                         >
                           Edit
@@ -127,7 +139,7 @@ function SalesTeamTable({
 
                         <button
                           type="button"
-                          onClick={() => onDelete?.(user)}
+                          onClick={(event) => { event.stopPropagation(); onDelete?.(user); }}
                           className="text-[#858078] hover:text-[#252525] font-medium"
                         >
                           Delete

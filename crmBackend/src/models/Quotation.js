@@ -38,6 +38,7 @@ const quotationSchema = new mongoose.Schema(
   {
     quotationId: { type: String, unique: true, immutable: true },
     leadId: { type: mongoose.Schema.Types.ObjectId, ref: "Lead", required: true, index: true },
+    assignmentWorkspace: { type: mongoose.Schema.Types.ObjectId, default: null },
     customerName: { type: String, required: true, trim: true },
     projectType: { type: String, trim: true },
     requirement: { type: String, trim: true },

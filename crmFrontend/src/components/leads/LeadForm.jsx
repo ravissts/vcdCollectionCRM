@@ -193,7 +193,7 @@ function LeadForm({
               >
                 <option value="" disabled>{t("common.select", { defaultValue: "Select Project Type" })}</option>
                 {legacyProjectType && <option value={projectType} disabled>{projectType}</option>}
-                {projectTypes.map((type) => <option key={type} value={type}>{type}</option>)}
+                {projectTypes.map((type) => <option key={type} value={type}>{leadValueLabel(t, "projectType", type)}</option>)}
               </select>
             </div>
 
@@ -316,15 +316,15 @@ function LeadForm({
   >
     <option value="">
       {assigneeLoading
-        ? "Loading users..."
-        : "Select Assignee"}
+        ? t("leads.loadingTeam")
+        : t("leads.selectAssignee")}
     </option>
 
     {!assignees.some(
       (person) => person._id === assignedSalesPerson
     ) && assignedSalesPerson && (
       <option value={assignedSalesPerson}>
-        {initialData?.assignedSalesPerson?.name || "Current Assignee"}
+        {initialData?.assignedSalesPerson?.name || t("leadDrawer.currentAssignee")}
       </option>
     )}
 

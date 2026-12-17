@@ -31,6 +31,7 @@ function Navbar({ pageTitle, user, onLogout, onOpenNotification }) {
             className="h-[36px] px-3 rounded-lg bg-[#F3F0E7] border border-[#E4E0D8] text-[13px] text-[#252525] outline-none focus:border-[#B99550] cursor-pointer"
           >
             <option value="en" lang="en">English</option>
+            <option value="zh-CN" lang="zh-CN">简体中文</option>
             <option value="ja" lang="ja">日本語</option>
           </select>
         </div>

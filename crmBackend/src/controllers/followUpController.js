@@ -96,7 +96,8 @@ const createLeadActivity = async (
   performedBy,
   action,
   description,
-  changes = []
+  changes = [],
+  assignmentWorkspace = null
 ) => {
   await LeadActivity.create(
     [
@@ -106,6 +107,7 @@ const createLeadActivity = async (
         action,
         description,
         changes,
+        assignmentWorkspace,
       },
     ],
     { session }
@@ -127,13 +129,16 @@ const getAllFollowUps = async (req, res) => {
     let filter = {};
 
     if (role !== "Admin") {
-      const leads = await Lead.find(
-        getFollowUpLeadFilter(req)
-      ).select("_id");
-
-      const leadIds = leads.map((lead) => lead._id);
-
-      filter.leadId = { $in: leadIds };
+      const followUps = await FollowUp.aggregate([
+        { $lookup: { from: Lead.collection.name, localField: "leadId", foreignField: "_id", as: "lead" } },
+        { $unwind: "$lead" },
+        { $match: { "lead.assignedSalesPerson": new mongoose.Types.ObjectId(req.user.id), $expr: { $eq: [{ $ifNull: ["$assignmentWorkspace", null] }, { $ifNull: ["$lead.assignmentWorkspace", null] }] } } },
+        { $lookup: { from: "users", localField: "createdBy", foreignField: "_id", as: "creator" } },
+        { $set: { leadId: { _id: "$lead._id", leadNumber: "$lead.leadNumber", customerName: "$lead.customerName", mobileNumber: "$lead.mobileNumber", assignedSalesPerson: "$lead.assignedSalesPerson" }, createdBy: { $let: { vars: { user: { $arrayElemAt: ["$creator", 0] } }, in: { _id: "$$user._id", name: "$$user.name", email: "$$user.email", role: "$$user.role" } } } } },
+        { $project: { lead: 0, creator: 0 } },
+        { $sort: { followUpDate: 1, followUpTime: 1 } },
+      ]).readConcern("snapshot");
+      return res.status(200).json({ success: true, totalFollowUps: followUps.length, data: followUps });
     }
 
     const followUps = await FollowUp.find(filter)
@@ -201,6 +206,7 @@ const getSingleFollowUp = async (req, res) => {
       const assignedLead = await Lead.exists({
         _id: followUp.leadId._id,
         assignedSalesPerson: req.user.id,
+        assignmentWorkspace: followUp.assignmentWorkspace || null,
       });
 
       if (!assignedLead) {
@@ -301,11 +307,11 @@ const createFollowUp = async (req, res) => {
     let createdFollowUp;
 
     await session.withTransaction(async () => {
-      const assignedLead = await Lead.findOne({
+      const assignedLead = await Lead.findOneAndUpdate({
         _id: leadId,
         ...(req.user.role === "Sales Executive" ? { assignedSalesPerson: req.user.id } : {}),
-      })
-        .select("_id")
+      }, { $inc: { __v: 1 } }, { session, timestamps: false, returnDocument: "after" })
+        .select("_id assignmentWorkspace")
         .session(session);
 
       if (!assignedLead) {
@@ -320,6 +326,7 @@ const createFollowUp = async (req, res) => {
         [
           {
             leadId,
+            assignmentWorkspace: assignedLead.assignmentWorkspace || null,
             createdBy: req.user.id,
             followUpDate,
             followUpTime,
@@ -336,7 +343,9 @@ const createFollowUp = async (req, res) => {
         leadId,
         req.user.id,
         "FOLLOW_UP_CREATED",
-        `${followUpType} follow-up created. ${discussionNotes.trim()}`
+        `${followUpType} follow-up created. ${discussionNotes.trim()}`,
+        [],
+        assignedLead.assignmentWorkspace || null
       );
 
       createdFollowUp = followUp;
@@ -515,10 +524,10 @@ const updateFollowUp = async (req, res) => {
         throw error;
       }
 
-      const assignedLead = await Lead.findOne({
+      const assignedLead = await Lead.findOneAndUpdate({
         _id: followUp.leadId,
-        ...(req.user.role === "Sales Executive" ? { assignedSalesPerson: req.user.id } : {}),
-      })
+        ...(req.user.role === "Sales Executive" ? { assignedSalesPerson: req.user.id, assignmentWorkspace: followUp.assignmentWorkspace || null } : {}),
+      }, { $inc: { __v: 1 } }, { session, timestamps: false, returnDocument: "after" })
         .select("_id")
         .session(session);
 
@@ -578,7 +587,8 @@ const updateFollowUp = async (req, res) => {
           req.user.id,
           action,
           description,
-          changes
+          changes,
+          followUp.assignmentWorkspace || null
         );
 
         // Record actual completed customer interactions.
@@ -608,7 +618,8 @@ const updateFollowUp = async (req, res) => {
                 "followUpTime",
                 "status",
               ].includes(change.field)
-            )
+            ),
+            followUp.assignmentWorkspace || null
           );
         }
       }

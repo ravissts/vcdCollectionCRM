@@ -5,7 +5,7 @@ import { createFollowUp, getAllFollowUps, updateFollowUp } from "../../services/
 const primary = "rounded-lg bg-[#24231F] px-4 py-2 text-sm font-medium text-white hover:bg-[#302F2D] disabled:opacity-50";
 const formatDateInput = (value) => value ? String(value).slice(0, 10) : "";
 
-export default function LeadFollowUps({ lead, user, canManage }) {
+export default function LeadFollowUps({ lead, user, canManage, scopedItems }) {
   const [items, setItems] = useState(null);
   const [editing, setEditing] = useState(null);
   const [showForm, setShowForm] = useState(false);
@@ -15,13 +15,14 @@ export default function LeadFollowUps({ lead, user, canManage }) {
   const [reload, setReload] = useState(0);
 
   useEffect(() => {
+    if (Array.isArray(scopedItems)) { setItems(scopedItems); setError(""); return undefined; }
     let active = true;
     getAllFollowUps().then(({ data }) => {
       if (!Array.isArray(data)) throw new Error("Invalid follow-up data");
       if (active) setItems(data.filter((item) => String(item.leadId?._id || item.leadId) === String(lead._id)));
     }).catch((err) => { if (active) setError(err.message || "Unable to load follow-ups."); });
     return () => { active = false; };
-  }, [lead._id, reload]);
+  }, [lead._id, reload, scopedItems]);
 
   async function save(data) {
     if (saving) return;

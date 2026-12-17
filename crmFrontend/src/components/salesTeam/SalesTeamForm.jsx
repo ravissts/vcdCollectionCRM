@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { duplicateMemberMessage } from "./memberDuplicateValidation";
 
 
 function SalesTeamForm({
@@ -8,8 +9,10 @@ function SalesTeamForm({
   saving = false,
   teamLeaders = [],
   canAssignTeamLeader = false,
+  users = [],
 }) {
   const [role, setRole] = useState(initialData?.role || "");
+  const [validationError, setValidationError] = useState("");
   const inputClass =
     "w-full px-3 py-2.5 text-sm text-[#252525] bg-white border border-[#E4E0D8] rounded-lg outline-none focus:border-[#B99550] transition-colors";
 
@@ -21,6 +24,10 @@ function SalesTeamForm({
 
     const formData = new FormData(event.currentTarget);
     const userData = Object.fromEntries(formData.entries());
+
+    const duplicate = duplicateMemberMessage(users, userData, initialData?._id);
+    if (duplicate) { setValidationError(duplicate); return; }
+    setValidationError("");
 
     Object.keys(userData).forEach((key) => {
       if (key !== "teamLeader" && userData[key].trim() === "") {
@@ -52,6 +59,7 @@ function SalesTeamForm({
       </div>
 
       <div className="p-6 space-y-7">
+        {validationError && <p role="alert" className="text-sm text-red-700">{validationError}</p>}
         <section>
           <h3 className="text-sm font-semibold text-[#252525] mb-4">
             Employee Information
@@ -82,19 +90,18 @@ function SalesTeamForm({
               />
             </div>
 
-            {!initialData && (
               <div>
-                <label className={labelClass}>Password *</label>
+                <label className={labelClass}>Password{initialData ? " (optional)" : " *"}</label>
                 <input
                   name="password"
                   type="password"
-                  placeholder="Enter password"
+                  placeholder={initialData ? "Leave blank to keep current password" : "Enter password"}
                   minLength="8"
                   className={inputClass}
-                  required
+                  required={!initialData}
+                  autoComplete="new-password"
                 />
               </div>
-            )}
 
             <div>
               <label className={labelClass}>Mobile Number</label>

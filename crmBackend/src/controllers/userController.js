@@ -5,6 +5,34 @@ const mongoose = require("mongoose");
 const notificationEvents = require("../services/notificationEvents");
 
 const supportedRoles = User.schema.path("role").enumValues;
+const normalizeMobile = (value) => value.trim().replace(/[\s().-]/g, "");
+const escapeRegex = (value) => value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+
+async function duplicateMobile(mobile, excludeId, session) {
+  if (!mobile) return false;
+  // Serialize claims for the same number without requiring a unique index on legacy data.
+  await User.db.collection("user_contact_locks").updateOne(
+    { _id: `mobile:${mobile}` }, { $inc: { version: 1 } }, { upsert: true, session }
+  );
+  const pattern = `^[\\s().-]*${[...mobile].map(escapeRegex).join("[\\s().-]*")}[\\s().-]*$`;
+  return Boolean(await User.exists({ mobile: { $regex: pattern }, ...(excludeId ? { _id: { $ne: excludeId } } : {}) }).session(session));
+}
+
+async function contactTransaction(operation) {
+  for (let attempt = 0; ; attempt++) {
+    try { return await User.db.transaction(operation); }
+    catch (error) {
+      if (attempt >= 4 || error.code !== 11000 || !String(error.keyValue?._id || "").startsWith("mobile:")) throw error;
+    }
+  }
+}
+
+function duplicateKeyResponse(res, error) {
+  if (error.code !== 11000) return false;
+  if (error.keyPattern?.email) { res.status(409).json({ success: false, message: "Email already exists" }); return true; }
+  if (error.keyPattern?.mobile) { res.status(409).json({ success: false, message: "Mobile number already exists" }); return true; }
+  return false;
+}
 
 async function lockActiveRole(name, session) {
   if (!supportedRoles.includes(name)) return null;
@@ -47,6 +75,10 @@ const createUser = async (req, res) => {
       });
     }
 
+    if (typeof email !== "string" || (mobile != null && typeof mobile !== "string") || typeof password !== "string") {
+      return res.status(400).json({ success: false, message: "Invalid email, mobile number or password" });
+    }
+
     const existingUser = await User.findOne({
       email: email.trim().toLowerCase(),
     });
@@ -59,17 +91,19 @@ const createUser = async (req, res) => {
     }
 
     await notificationEvents.ensureNotificationIndexes();
-    const user = await User.db.transaction(async (session) => {
+    const user = await contactTransaction(async (session) => {
       const selectedRole = await lockActiveRole(role, session);
       if (!selectedRole) return null;
 
       const teamError = await validateTeamLeader(req, role, teamLeader, undefined, session);
       if (teamError) return teamError;
+      const normalizedMobile = mobile ? normalizeMobile(mobile) : undefined;
+      if (await duplicateMobile(normalizedMobile, null, session)) return { status: 409, message: "Mobile number already exists" };
       const [createdUser] = await User.create([{
         name,
         email,
         password,
-        mobile,
+        mobile: normalizedMobile,
         department,
         role: selectedRole.name,
         roleId: selectedRole._id,
@@ -92,6 +126,7 @@ const createUser = async (req, res) => {
       data: userData,
     });
   } catch (error) {
+    if (duplicateKeyResponse(res, error)) return;
     return res.status(500).json({
       success: false,
       message: error.message || "Unable to create user",
@@ -102,7 +137,10 @@ const createUser = async (req, res) => {
 // Get All Users
 const getAllUsers = async (req, res) => {
   try {
-    const users = await User.find()
+    const viewer = await User.findOne({ _id: req.user.id, isActive: true }).select("role").lean();
+    if (!viewer) return res.status(403).json({ success: false, message: "Account is inactive or unavailable" });
+    const filter = viewer.role === "Team Leader" ? { role: "Sales Executive", teamLeader: req.user.id } : {};
+    const users = await User.find(filter)
       .select("-password")
       .sort({ createdAt: -1 });
 
@@ -122,7 +160,10 @@ const getAllUsers = async (req, res) => {
 // Get Single User
 const getSingleUser = async (req, res) => {
   try {
-    const user = await User.findById(req.params.id).select("-password");
+    const viewer = await User.findOne({ _id: req.user.id, isActive: true }).select("role").lean();
+    if (!viewer) return res.status(403).json({ success: false, message: "Account is inactive or unavailable" });
+    const filter = { _id: req.params.id, ...(viewer.role === "Team Leader" ? { role: "Sales Executive", teamLeader: req.user.id } : {}) };
+    const user = await User.findOne(filter).select("-password");
 
     if (!user) {
       return res.status(404).json({
@@ -147,6 +188,11 @@ const getSingleUser = async (req, res) => {
 const updateUser = async (req, res) => {
   try {
     const { password, ...updateData } = req.body;
+    if ((password != null && typeof password !== "string") || (updateData.mobile != null && typeof updateData.mobile !== "string") || (updateData.email != null && typeof updateData.email !== "string")) {
+      return res.status(400).json({ success: false, message: "Invalid email, mobile number or password" });
+    }
+    if (typeof password === "string" && password.trim() && password.length < 8) return res.status(400).json({ success: false, message: "Password must contain at least 8 characters" });
+    if (typeof updateData.mobile === "string") updateData.mobile = normalizeMobile(updateData.mobile) || undefined;
     // The role reference is resolved from the role name supplied by Sales Team.
     delete updateData.roleId;
 
@@ -161,6 +207,9 @@ const updateUser = async (req, res) => {
           _id: { $ne: req.params.id },
         }).session(session);
         if (existingUser) return { status: 409, message: "Email already exists" };
+      }
+      if (updateData.mobile && await duplicateMobile(updateData.mobile, req.params.id, session)) {
+        return { status: 409, message: "Mobile number already exists" };
       }
 
       let changes = updateData;
@@ -182,12 +231,12 @@ const updateUser = async (req, res) => {
       }
       if (nextRole !== "Sales Executive" && changes.teamLeader) return { status: 400, message: "Only Sales Executives can have a team leader" };
       Object.assign(user, changes);
-      if (password) user.password = password;
+      if (typeof password === "string" && password.trim()) user.password = password;
       await user.save({ session });
       return { user };
     };
 
-    const result = await (hasRole ? User.db.transaction(saveUpdate) : saveUpdate());
+    const result = await (hasRole || updateData.mobile ? contactTransaction(saveUpdate) : saveUpdate());
     if (!result.user) {
       return res.status(result.status).json({ success: false, message: result.message });
     }
@@ -200,6 +249,7 @@ const updateUser = async (req, res) => {
       data: updatedUser,
     });
   } catch (error) {
+    if (duplicateKeyResponse(res, error)) return;
     return res.status(500).json({
       success: false,
       message: error.message || "Unable to update user",

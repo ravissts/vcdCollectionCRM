@@ -15,7 +15,39 @@ test("team dashboard retains My Leads and Team Performance without the Team Lead
     const html = renderToStaticMarkup(React.createElement(I18nextProvider, { i18n: instance }, React.createElement(Dashboard, { onOpenLeads() {} })));
     assert.match(html, /My Leads/);
     assert.match(html, /Team Performance/);
+    assert.match(html, /My Sales Team/);
     assert.doesNotMatch(html, /team-leads-title|Total Team Leads|Team lead status overview legend/);
+  } finally { await server.close(); }
+});
+
+test("whole team member rows open details by mouse and keyboard", async () => {
+  const server = await createServer({ server: { middlewareMode: true }, appType: "custom", logLevel: "silent" });
+  try {
+    const { TeamMemberTable, TeamMemberDetail, teamLeadSummary, isValidTeamMember } = await server.ssrLoadModule("/src/pages/TeamLeaderDashboard.jsx");
+    const leads = [{ _id: "l1", assignedSalesPerson: "a", customerName: "A customer", leadStatus: "Assigned" }, { _id: "l2", assignedSalesPerson: "a", leadStatus: "Won" }, { _id: "l3", assignedSalesPerson: "a", leadStatus: "Closed" }];
+    assert.deepEqual(teamLeadSummary(leads), { Total: 3, Pending: 1, Won: 1, Lost: 0, Closed: 1 });
+    const opened = [];
+    const tree = TeamMemberTable({ members: [{ _id: "a", name: "Asha" }], leads, onOpen: id => opened.push(id) });
+    const findRow = (node) => {
+      if (Array.isArray(node)) return node.map(findRow).find(Boolean);
+      if (!node || typeof node !== "object") return null;
+      if (node.type === "tr" && node.props.onClick) return node;
+      return findRow(node.props?.children);
+    };
+    const row = findRow(tree);
+    assert.ok(row); assert.equal(row.props.tabIndex, 0);
+    row.props.onClick();
+    let prevented = false;
+    row.props.onKeyDown({ key: "Enter", preventDefault() { prevented = true; } });
+    assert.equal(prevented, true); assert.deepEqual(opened, ["a", "a"]);
+    const detail = renderToStaticMarkup(React.createElement(TeamMemberDetail, { member: { name: "Asha", email: "asha@example.test", isActive: true, leads }, number: new Intl.NumberFormat("en") }));
+    assert.match(detail, /asha@example.test/); assert.match(detail, /A customer/); assert.match(detail, /Assigned Leads/);
+    assert.match(detail, />Pending</); assert.match(detail, />Closed</);
+    assert.equal(isValidTeamMember({ _id: "a", leads }, "a"), true);
+    assert.equal(isValidTeamMember({ _id: "a" }, "a"), false);
+    assert.equal(isValidTeamMember({ _id: "b", leads }, "a"), false);
+    const empty = renderToStaticMarkup(React.createElement(TeamMemberDetail, { member: { name: "Asha", leads: [] }, number: new Intl.NumberFormat("en") }));
+    assert.match(empty, /No leads assigned\./);
   } finally { await server.close(); }
 });
 

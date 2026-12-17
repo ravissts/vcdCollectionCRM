@@ -12,7 +12,7 @@ test("team endpoint derives membership from authenticated leader and restricts l
   const leader = new mongoose.Types.ObjectId();
   const member = new mongoose.Types.ObjectId();
   t.mock.method(User, "find", (filter) => { assert.equal(filter.role, "Sales Executive"); assert.equal(String(filter.teamLeader), String(leader)); return query([{ _id: member, name: "Member" }]); });
-  t.mock.method(Lead, "find", (filter) => { assert.deepEqual(filter.assignedSalesPerson.$in, [member]); return query([{ leadStatus: "Won", assignedSalesPerson: member }]); });
+  t.mock.method(Lead, "find", (filter) => { assert.deepEqual(filter.$expr.$in[1], [member]); return query([{ leadStatus: "Won", assignedSalesPerson: member, assignmentWorkspace: new mongoose.Types.ObjectId() }]); });
   const res = response();
   await getTeamLeads({ user: { id: leader, role: "Team Leader" } }, res);
   assert.equal(res.code, 200); assert.equal(res.body.members.length, 1); assert.equal(res.body.data[0].leadStatus, "Won");
@@ -26,4 +26,13 @@ test("non-admin cannot change a team leader reference", async (t) => {
   const res = response();
   await updateUser({ user: { id }, params: { id: String(id) }, body: { teamLeader: String(new mongoose.Types.ObjectId()) } }, res);
   assert.equal(res.code, 403);
+});
+
+test("team reports do not reveal legacy status before workspace isolation", async (t) => {
+  const leader = new mongoose.Types.ObjectId(); const member = new mongoose.Types.ObjectId();
+  t.mock.method(User, "find", () => query([{ _id: member, name: "Member" }]));
+  t.mock.method(Lead, "find", () => query([{ leadStatus: "Won", assignedSalesPerson: member }]));
+  const res = response();
+  await getTeamLeads({ user: { id: leader, role: "Team Leader" } }, res);
+  assert.equal(res.code, 200); assert.equal(res.body.data[0].leadStatus, "Assigned");
 });

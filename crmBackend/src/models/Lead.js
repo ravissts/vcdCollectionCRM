@@ -248,6 +248,8 @@ const leadSchema = new mongoose.Schema(
       ref: "User",
     },
 
+    assignmentWorkspace: { type: mongoose.Schema.Types.ObjectId, default: null },
+
    leadStatus: {
   type: String,
   enum: [

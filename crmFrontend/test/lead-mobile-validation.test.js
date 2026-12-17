@@ -19,3 +19,14 @@ test("create and edit lead fields expose the ten-digit requirement", async () =>
     }
   } finally { await server.close(); }
 });
+
+test("duplicate messages remain visible when rendered through the lead error formatter", async () => {
+  const server = await createServer({ server: { middlewareMode: true }, appType: "custom", logLevel: "silent" });
+  try {
+    const { leadErrorLabel } = await server.ssrLoadModule("/src/components/leads/leadDisplay.js");
+    const translate = (_key, options) => options?.defaultValue || "generic error";
+    for (const message of ["Mobile number already exists", "Email address already exists"]) {
+      assert.equal(leadErrorLabel(translate, { message, fallback: "leads.errors.save" }), message);
+    }
+  } finally { await server.close(); }
+});

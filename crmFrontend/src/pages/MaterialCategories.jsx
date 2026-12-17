@@ -1,5 +1,7 @@
 
 import { useEffect, useState } from "react";
+import { useTranslation } from "react-i18next";
+import { categoryLabel } from "../components/materials/categoryLabel";
 import {
   Search,
   Plus,
@@ -32,6 +34,7 @@ const buttonClass =
 
 const initialCategoryForm = {
   categoryName: "",
+  categoryNameZhCN: "",
 };
 
 const initialSubcategoryForm = {
@@ -39,6 +42,7 @@ const initialSubcategoryForm = {
 };
 
 function MaterialCategories({ user }) {
+  const { i18n } = useTranslation();
   const isAdmin = user?.role === "Admin";
 
   const [categories, setCategories] = useState([]);
@@ -170,6 +174,7 @@ function MaterialCategories({ user }) {
       category
         ? {
             categoryName: category.categoryName || "",
+            categoryNameZhCN: category.translations?.categoryName?.zhCN || "",
           }
         : initialCategoryForm
     );
@@ -188,6 +193,7 @@ function MaterialCategories({ user }) {
 
       const categoryData = {
         categoryName: categoryForm.categoryName.trim(),
+        translations: { categoryName: { zhCN: categoryForm.categoryNameZhCN.trim() } },
       };
 
       if (editingCategory) {
@@ -487,7 +493,7 @@ function MaterialCategories({ user }) {
 
                       <div className="min-w-0">
                         <p className="truncate text-sm font-semibold text-[#252525]">
-                          {category.categoryName}
+                          {categoryLabel(category, i18n.resolvedLanguage)}
                         </p>
 
                         <p className="mt-1 text-xs text-[#858078]">
@@ -686,6 +692,9 @@ function MaterialCategories({ user }) {
               className={inputClass}
               placeholder="Enter category name"
             />
+
+            <label className="mb-1 mt-4 block text-sm font-medium text-[#555149]" htmlFor="category-name-zh">Chinese category name (optional)</label>
+            <input id="category-name-zh" value={categoryForm.categoryNameZhCN} onChange={(event) => setCategoryForm({ ...categoryForm, categoryNameZhCN: event.target.value })} className={inputClass} />
 
             <div className="mt-5 flex justify-end gap-2">
               <button

@@ -45,6 +45,7 @@ async function assignedQuotations(user, id) {
     { $lookup: { from: Lead.collection.name, localField: "leadId", foreignField: "_id", as: "assignedLead" } },
     { $unwind: "$assignedLead" },
     { $match: { "assignedLead.assignedSalesPerson": new mongoose.Types.ObjectId(user.id) } },
+    { $match: { $expr: { $eq: [{ $ifNull: ["$assignmentWorkspace", null] }, { $ifNull: ["$assignedLead.assignmentWorkspace", null] }] } } },
     { $lookup: { from: User.collection.name, localField: "createdBy", foreignField: "_id", pipeline: [{ $project: { name: 1, role: 1 } }], as: "creator" } },
     { $set: { leadId: { _id: "$assignedLead._id", leadNumber: "$assignedLead.leadNumber", customerName: "$assignedLead.customerName", assignedSalesPerson: "$assignedLead.assignedSalesPerson" }, createdBy: { $arrayElemAt: ["$creator", 0] } } },
     { $project: { assignedLead: 0, creator: 0 } },
@@ -152,6 +153,7 @@ async function createQuotation(req, res) {
       if (!lead) workflowError(404, "Lead not found or access denied");
       const document = new Quotation({
         leadId: lead._id,
+        assignmentWorkspace: lead.assignmentWorkspace || null,
         customerName: lead.customerName,
         projectType: lead.projectType,
         requirement: lead.requirementDescription,
@@ -187,18 +189,12 @@ async function getQuotationById(req, res) {
   if (!roles.includes(req.user?.role)) return sendError(res, 403, "Access denied");
   if (!mongoose.isObjectIdOrHexString(req.params.id)) return sendError(res, 400, "Invalid quotation ID");
   try {
-    let quotation = req.user.role !== "Admin" ? (await assignedQuotations(req.user, req.params.id))[0] : await Quotation.findOne({ _id: req.params.id, isDeleted: { $ne: true } })
+    const quotation = req.user.role !== "Admin" ? (await assignedQuotations(req.user, req.params.id))[0] : await Quotation.findOne({ _id: req.params.id, isDeleted: { $ne: true } })
       .populate("createdBy", "name role")
       .populate("leadId", "leadNumber customerName assignedSalesPerson").lean();
-    let creatorOnly = false;
-    if (!quotation && req.user.role === "Sales Executive") {
-      quotation = await Quotation.findOne({ _id: req.params.id, createdBy: req.user.id, isDeleted: { $ne: true } })
-        .populate("createdBy", "name role").populate("leadId", "leadNumber customerName assignedSalesPerson").lean();
-      creatorOnly = Boolean(quotation);
-    }
     if (!quotation) return sendError(res, 404, "Quotation not found or access denied");
     const data = serializeQuotation(quotation, req.user.role);
-    return res.status(200).json({ success: true, data: creatorOnly ? { ...data, canEdit: false } : data });
+    return res.status(200).json({ success: true, data });
   } catch (error) {
     return handleError(res, error, "Unable to fetch quotation");
   }
@@ -243,7 +239,7 @@ async function withQuotation(req, operation) {
     if (!current) workflowError(404, "Quotation not found or access denied");
     if (req.user.role !== "Admin") {
       const result = await Lead.updateOne(
-        { _id: current.leadId, assignedSalesPerson: req.user.id },
+        { _id: current.leadId, assignedSalesPerson: req.user.id, assignmentWorkspace: current.assignmentWorkspace || null },
         { $inc: { __v: 1 } },
         { session, timestamps: false }
       );

@@ -1,6 +1,31 @@
 
 const User = require("../models/User");
 const jwt = require("jsonwebtoken");
+const { notifyAdmins } = require("../services/notificationEvents");
+
+const forgotPassword = async (req, res) => {
+  const email = typeof req.body?.email === "string" ? req.body.email.trim().toLowerCase() : "";
+  if (email.length > 254 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+    return res.status(400).json({ success: false, message: "Enter a valid email address" });
+  }
+  try {
+    const user = await User.findOne({ email, role: { $in: ["Sales Executive", "Team Leader"] } }).select("name email").lean();
+    if (user) {
+      const hour = Math.floor(Date.now() / 3600000);
+      await notifyAdmins({
+        eventKey: `password-assistance:${user._id}:${hour}`,
+        title: "Password assistance requested",
+        message: `Password assistance requested for ${user.name} (${user.email}).`,
+        recordType: "user",
+        recordId: user._id,
+        recordNumber: user.email,
+      });
+    }
+    return res.status(202).json({ success: true, message: "If the email belongs to a sales member, the request has been sent." });
+  } catch {
+    return res.status(500).json({ success: false, message: "Unable to send request. Please contact your Admin." });
+  }
+};
 
 // LOGIN USER
 const loginUser = async (req, res) => {
@@ -112,4 +137,5 @@ const loginUser = async (req, res) => {
 
 module.exports = {
   loginUser,
+  forgotPassword,
 };

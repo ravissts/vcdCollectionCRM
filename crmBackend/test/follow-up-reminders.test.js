@@ -15,6 +15,7 @@ test("reminder due-date boundary uses the configured business day", () => {
 test("due reminders reach active Admins and only the assigned active Sales Executive without duplicates", async (t) => {
   const admin = new mongoose.Types.ObjectId(); const sales = new mongoose.Types.ObjectId();
   const other = new mongoose.Types.ObjectId(); const first = new mongoose.Types.ObjectId(); const second = new mongoose.Types.ObjectId();
+  const workspace = new mongoose.Types.ObjectId();
   const stored = new Map(); const queries = [];
   t.mock.method(Notification, "createIndexes", async () => {});
   t.mock.method(User, "find", (filter) => {
@@ -35,8 +36,8 @@ test("due reminders reach active Admins and only the assigned active Sales Execu
   t.mock.method(FollowUp, "find", (filter) => {
     assert.deepEqual(filter, { status: "Pending", followUpDate: { $lt: new Date("2027-03-02T00:00:00.000Z") } });
     return { select() { return this; }, populate(path, fields) { assert.match(fields, /assignedSalesPerson/); return this; }, lean() { return this; }, async *cursor() {
-      yield { _id: first, createdBy: admin, leadId: { leadNumber: "LD-1", assignedSalesPerson: sales } };
-      yield { _id: second, createdBy: other, leadId: { leadNumber: "LD-2", assignedSalesPerson: other } };
+      yield { _id: first, createdBy: admin, assignmentWorkspace: workspace, leadId: { leadNumber: "LD-1", assignedSalesPerson: sales, assignmentWorkspace: workspace } };
+      yield { _id: second, createdBy: other, assignmentWorkspace: workspace, leadId: { leadNumber: "LD-2", assignedSalesPerson: other, assignmentWorkspace: workspace } };
     } };
   });
   await generateFollowUpReminders(new Date("2027-03-01T12:00:00Z"));
@@ -67,4 +68,31 @@ test("empty admin list creates no notifications", async (t) => {
   t.mock.method(User, "find", () => ({ select() { return this; }, lean: async () => [] }));
   t.mock.method(Notification, "bulkWrite", () => { throw new Error("unexpected write"); });
   await notifyAdmins({ eventKey: "test" });
+});
+
+test("an old workspace reminder is sent to Admin but not the current assignee", async (t) => {
+  const admin = new mongoose.Types.ObjectId(); const sales = new mongoose.Types.ObjectId();
+  const followUp = new mongoose.Types.ObjectId(); let recipients;
+  t.mock.method(User, "find", (filter) => {
+    recipients = filter.$or;
+    return { select() { return this; }, lean: async () => [{ _id: admin }] };
+  });
+  t.mock.method(Notification, "bulkWrite", async () => {});
+  t.mock.method(FollowUp, "find", () => ({ select() { return this; }, populate() { return this; }, lean() { return this; }, async *cursor() {
+    yield { _id: followUp, assignmentWorkspace: new mongoose.Types.ObjectId(), leadId: { customerName: "Customer", assignedSalesPerson: sales, assignmentWorkspace: new mongoose.Types.ObjectId() } };
+  } }));
+  await generateFollowUpReminders(new Date("2027-03-01T12:00:00Z"));
+  assert.deepEqual(recipients, [{ role: "Admin" }]);
+});
+
+test("a legacy reminder with no workspace goes only to Admin", async (t) => {
+  const admin = new mongoose.Types.ObjectId(); const sales = new mongoose.Types.ObjectId();
+  let recipients;
+  t.mock.method(User, "find", (filter) => { recipients = filter.$or; return { select() { return this; }, lean: async () => [{ _id: admin }] }; });
+  t.mock.method(Notification, "bulkWrite", async () => {});
+  t.mock.method(FollowUp, "find", () => ({ select() { return this; }, populate() { return this; }, lean() { return this; }, async *cursor() {
+    yield { _id: new mongoose.Types.ObjectId(), leadId: { customerName: "Customer", assignedSalesPerson: sales } };
+  } }));
+  await generateFollowUpReminders(new Date("2027-03-01T12:00:00Z"));
+  assert.deepEqual(recipients, [{ role: "Admin" }]);
 });

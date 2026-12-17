@@ -10,7 +10,7 @@ function endOfDueDate(now, timeZone = process.env.NOTIFICATION_TIMEZONE || "Asia
 async function generateFollowUpReminders(now = new Date()) {
   const dueBefore = endOfDueDate(now);
   const followUps = FollowUp.find({ status: "Pending", followUpDate: { $lt: dueBefore } })
-    .select("_id leadId followUpDate").populate("leadId", "leadNumber customerName assignedSalesPerson").lean().cursor();
+    .select("_id leadId followUpDate assignmentWorkspace").populate("leadId", "leadNumber customerName assignedSalesPerson assignmentWorkspace").lean().cursor();
   for await (const followUp of followUps) {
     await notifyFollowUpRecipients({
       eventKey: `follow-up-reminder:${followUp._id}`,
@@ -19,7 +19,7 @@ async function generateFollowUpReminders(now = new Date()) {
       recordType: "followUp",
       recordId: followUp._id,
       recordNumber: followUp.leadId?.leadNumber || "",
-    }, followUp.leadId?.assignedSalesPerson);
+    }, followUp.leadId?.assignmentWorkspace && String(followUp.assignmentWorkspace || "") === String(followUp.leadId.assignmentWorkspace) ? followUp.leadId.assignedSalesPerson : null);
   }
 }
 

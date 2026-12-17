@@ -5,6 +5,7 @@ import SalesTeamHeader from "../components/salesTeam/SalesTeamHeader";
 import SalesTeamTable from "../components/salesTeam/SalesTeamTable";
 import SalesTeamForm from "../components/salesTeam/SalesTeamForm";
 import SalesTeamView from "../components/salesTeam/SalesTeamView";
+import TeamLeaderMemberView from "../components/salesTeam/TeamLeaderMemberView";
 import ConfirmDeleteModal from "../layouts/ConfirmDeleteModal";
 
 import {
@@ -314,6 +315,7 @@ function SalesTeam({ notificationRecord }) {
               onToggleStatus={handleToggleStatus}
               updatingStatusId={updatingStatusId}
               loggedInUserId={loggedInUser?.id || loggedInUser?._id}
+              teamLeaderRowNavigation={loggedInUser?.role === "Team Leader"}
             />
           )}
         </>
@@ -321,6 +323,7 @@ function SalesTeam({ notificationRecord }) {
 
       {showForm && (
         <SalesTeamForm
+          users={users}
           key={selectedUser?._id || "new-member"}
           initialData={selectedUser}
           canAssignTeamLeader={loggedInUser?.role === "Admin"}
@@ -334,7 +337,9 @@ function SalesTeam({ notificationRecord }) {
         />
       )}
 
-      {viewUser && (
+      {viewUser && loggedInUser?.role === "Team Leader" && viewUser.role === "Sales Executive" ? (
+        <TeamLeaderMemberView user={viewUser} viewer={loggedInUser} onClose={() => setViewUser(null)} onEdit={handleEditMember} />
+      ) : viewUser && (
         <SalesTeamView
           user={viewUser}
           onClose={() => setViewUser(null)}

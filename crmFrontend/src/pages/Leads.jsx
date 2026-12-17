@@ -6,6 +6,7 @@ import { useEffect, useState } from "react";
 import LeadsHeader from "../components/leads/LeadsHeader";
 import LeadsTable from "../components/leads/LeadsTable";
 import LeadForm from "../components/leads/LeadForm";
+import { duplicateLeadMessage } from "../components/leads/leadDuplicateValidation";
 import LeadView from "../components/leads/LeadView";
 import DeleteLeadModal from "../components/leads/DeleteLeadModal";
 import BulkAssignLeadsModal from "../components/leads/BulkAssignLeadsModal";
@@ -318,6 +319,14 @@ function Leads({ user, initialStatusFilter = "All", notificationRecord }) {
   // Create or Update Lead Form
   const handleSubmitLead = async (formData) => {
     if (!canManageLeads) return;
+
+    if (!selectedLead) {
+      const duplicateMessage = duplicateLeadMessage(leads, formData);
+      if (duplicateMessage) {
+        setError({ message: duplicateMessage, fallback: "leads.errors.save" });
+        return;
+      }
+    }
 
     try {
       setSaving(true);

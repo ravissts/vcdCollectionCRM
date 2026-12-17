@@ -10,6 +10,8 @@ const leadActivitySchema = new mongoose.Schema(
       index: true,
     },
 
+    assignmentWorkspace: { type: mongoose.Schema.Types.ObjectId, default: null },
+
     performedBy: {
       type: mongoose.Schema.Types.ObjectId,
       ref: "User",

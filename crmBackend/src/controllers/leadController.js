@@ -3,6 +3,7 @@ const mongoose = require("mongoose");
 const Lead = require("../models/Lead");
 const User = require("../models/User");
 const LeadActivity = require("../models/LeadActivity");
+const LeadWorkspaceArchive = require("../models/LeadWorkspaceArchive");
 const notificationEvents = require("../services/notificationEvents");
 
 const projectTypes = new Set([
@@ -123,6 +124,13 @@ async function createLeadWithActivity(data, actorId) {
     try {
       return await Lead.db.transaction(async (session) => {
         await validateAssignee(data.assignedSalesPerson, session);
+        const duplicateMobile = await Lead.exists({ mobileNumber: data.mobileNumber }).session(session);
+        if (duplicateMobile) throw new LeadRequestError(409, "Mobile number already exists");
+        if (data.emailAddress) {
+          const escapedEmail = data.emailAddress.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+          const duplicateEmail = await Lead.exists({ emailAddress: { $regex: `^\\s*${escapedEmail}\\s*$`, $options: "i" } }).session(session);
+          if (duplicateEmail) throw new LeadRequestError(409, "Email address already exists");
+        }
         const latest = await Lead.findOne({ leadNumber: /^LD-[0-9]+$/ })
           .select("leadNumber")
           .sort({ leadNumber: -1 })
@@ -131,18 +139,20 @@ async function createLeadWithActivity(data, actorId) {
           .lean();
         const nextNumber = latest ? Number(latest.leadNumber.slice(3)) + 1 : 1;
         const leadNumber = `LD-${String(nextNumber).padStart(5, "0")}`;
-        const [lead] = await Lead.create([{ ...data, leadStatus: data.assignedSalesPerson ? "Assigned" : "New", leadNumber }], { session });
+        const assignmentWorkspace = new mongoose.Types.ObjectId();
+        const [lead] = await Lead.create([{ ...data, assignmentWorkspace, leadStatus: data.assignedSalesPerson ? "Assigned" : "New", leadNumber }], { session });
         await LeadActivity.create([{
           leadId: lead._id,
+          assignmentWorkspace,
           performedBy: actorId,
           action: "LEAD_CREATED",
           description: "Lead created successfully",
         }], { session });
         const events = [{ eventKey: `lead-created:${lead._id}`, title: "New Lead Created", message: `New lead ${lead.customerName} created.`, recordType: "lead", recordId: lead._id, recordNumber: lead.leadNumber }];
         if (lead.assignedSalesPerson) {
-          const [assignmentActivity] = await LeadActivity.create([{ leadId: lead._id, performedBy: actorId, action: "LEAD_ASSIGNED", changes: [assignmentChange(null, lead.assignedSalesPerson)], description: "Lead assigned at creation" }], { session });
-          const [statusActivity] = await LeadActivity.create([{ leadId: lead._id, performedBy: actorId, action: "LEAD_UPDATED", changes: [{ field: "leadStatus", oldValue: "New", newValue: "Assigned" }], description: "Lead status updated on assignment" }], { session });
-          events.push({ eventKey: `lead-assignment:${assignmentActivity._id}`, title: "Lead Assigned", message: `Lead ${lead.customerName} assigned.`, recordType: "lead", recordId: lead._id, recordNumber: lead.leadNumber });
+          const [assignmentActivity] = await LeadActivity.create([{ leadId: lead._id, assignmentWorkspace, performedBy: actorId, action: "LEAD_ASSIGNED", changes: [assignmentChange(null, lead.assignedSalesPerson)], description: "Lead assigned at creation" }], { session });
+          const [statusActivity] = await LeadActivity.create([{ leadId: lead._id, assignmentWorkspace, performedBy: actorId, action: "LEAD_UPDATED", changes: [{ field: "leadStatus", oldValue: "New", newValue: "Assigned" }], description: "Lead status updated on assignment" }], { session });
+          events.push({ eventKey: `lead-assignment:${assignmentActivity._id}`, title: "Lead Assigned", message: `Lead ${lead.customerName} assigned.`, recordType: "lead", recordId: lead._id, recordNumber: lead.leadNumber, assignmentWorkspace });
           events.push({ eventKey: `lead-status:${statusActivity._id}`, title: "Lead Status Changed", message: `Lead ${lead.customerName} status changed to Assigned.`, recordType: "lead", recordId: lead._id, recordNumber: lead.leadNumber });
         }
         await notificationEvents.notifyAdminsInTransaction(events, session);
@@ -247,6 +257,9 @@ const createLead = async (req, res) => {
     if (typeof mobileNumber !== "string" || !/^[0-9]{10}$/.test(mobileNumber)) {
       throw new LeadRequestError(400, "Mobile number must contain exactly 10 digits");
     }
+    if (emailAddress != null && typeof emailAddress !== "string") {
+      throw new LeadRequestError(400, "Email address must be text");
+    }
 
     if (projectType !== undefined && !projectTypes.has(projectType)) {
       throw new LeadRequestError(400, "Invalid Project Type");
@@ -267,7 +280,7 @@ const createLead = async (req, res) => {
     const lead = await createLeadWithActivity({
       customerName: customerName.trim(),
       mobileNumber: mobileNumber.trim(),
-      emailAddress: emailAddress || undefined,
+      emailAddress: emailAddress?.trim().toLowerCase() || undefined,
       alternateContactNumber: alternateContactNumber || undefined,
       city: city || undefined,
       propertyType: propertyType || undefined,
@@ -323,10 +336,79 @@ const getTeamLeads = async (req, res) => {
   if (req.user?.role !== "Team Leader") return res.status(403).json({ success: false, message: "Team Leader access required" });
   try {
     const members = await require("../models/User").find({ role: "Sales Executive", teamLeader: req.user.id }).select("_id name").lean();
-    const leads = await Lead.find({ assignedSalesPerson: { $in: members.map((member) => member._id) } }).select("_id leadStatus assignedSalesPerson").lean();
-    return res.status(200).json({ success: true, data: leads, members });
+    const memberIds = members.map((member) => member._id);
+    const leads = await Lead.find({ $expr: { $in: [{ $convert: { input: "$assignedSalesPerson", to: "objectId", onError: null, onNull: null } }, memberIds] } }).select("_id leadStatus assignedSalesPerson assignmentWorkspace").lean();
+    const data = leads.map(({ assignmentWorkspace, ...lead }) => ({ ...lead, leadStatus: assignmentWorkspace ? lead.leadStatus : "Assigned" }));
+    return res.status(200).json({ success: true, data, members });
   } catch (error) {
     return res.status(500).json({ success: false, message: "Unable to fetch team leads" });
+  }
+};
+
+// A single snapshot ties team membership and lead ownership to the same read.
+const getTeamMember = async (req, res) => {
+  if (req.user?.role !== "Team Leader") return res.status(403).json({ success: false, message: "Team Leader access required" });
+  if (!mongoose.isObjectIdOrHexString(req.params.id)) return res.status(400).json({ success: false, message: "Invalid team member ID" });
+  try {
+    const [member] = await User.aggregate([
+      { $match: { _id: new mongoose.Types.ObjectId(req.params.id), role: "Sales Executive", teamLeader: new mongoose.Types.ObjectId(req.user.id) } },
+      { $lookup: { from: Lead.collection.name, let: { memberId: "$_id" }, pipeline: [
+        { $match: { $expr: { $eq: [{ $convert: { input: "$assignedSalesPerson", to: "objectId", onError: null, onNull: null } }, "$$memberId"] } } },
+        { $project: { leadNumber: 1, customerName: 1, mobileNumber: 1, emailAddress: 1, city: 1, propertyType: 1, leadSource: 1, enquiryDate: 1, createdAt: 1, leadStatus: { $cond: [{ $ifNull: ["$assignmentWorkspace", false] }, "$leadStatus", "Assigned"] }, projectType: { $cond: [{ $ifNull: ["$assignmentWorkspace", false] }, "$projectType", "$$REMOVE"] } } },
+        { $sort: { createdAt: -1, _id: -1 } },
+      ], as: "leads" } },
+      { $project: { name: 1, email: 1, mobile: 1, department: 1, role: 1, isActive: 1, leads: 1 } },
+    ]).readConcern("snapshot");
+    if (!member) return res.status(404).json({ success: false, message: "Team member not found" });
+    return res.status(200).json({ success: true, data: member });
+  } catch {
+    return res.status(500).json({ success: false, message: "Unable to fetch team member" });
+  }
+};
+
+const getTeamMemberLead = async (req, res) => {
+  if (req.user?.role !== "Team Leader") return res.status(403).json({ success: false, message: "Team Leader access required" });
+  if (![req.params.id, req.params.leadId].every(mongoose.isObjectIdOrHexString)) return res.status(400).json({ success: false, message: "Invalid member or lead ID" });
+  try {
+    const memberId = new mongoose.Types.ObjectId(req.params.id);
+    const leaderId = new mongoose.Types.ObjectId(req.user.id);
+    const related = (collection, as, extra = []) => ({ $lookup: {
+      from: collection, let: { leadId: "$_id", workspace: "$assignmentWorkspace" }, pipeline: [
+        { $match: { $expr: { $and: [{ $eq: ["$leadId", "$$leadId"] }, { $ne: [{ $ifNull: ["$$workspace", null] }, null] }, { $eq: [{ $ifNull: ["$assignmentWorkspace", null] }, "$$workspace"] }] } } },
+        ...extra,
+      ], as,
+    } });
+    const actorLookup = [
+      { $lookup: { from: User.collection.name, localField: "performedBy", foreignField: "_id", pipeline: [{ $project: { name: 1, email: 1, role: 1 } }], as: "actor" } },
+      { $set: { performedBy: { $arrayElemAt: ["$actor", 0] } } },
+      { $project: { actor: 0 } },
+      { $sort: { createdAt: -1, _id: -1 } },
+    ];
+    const followUpLookup = [
+      { $lookup: { from: User.collection.name, localField: "createdBy", foreignField: "_id", pipeline: [{ $project: { name: 1, email: 1, role: 1 } }], as: "creator" } },
+      { $set: { createdBy: { $arrayElemAt: ["$creator", 0] } } },
+      { $project: { creator: 0 } },
+      { $sort: { followUpDate: 1, followUpTime: 1 } },
+    ];
+    const [result] = await Lead.aggregate([
+      { $match: { _id: new mongoose.Types.ObjectId(req.params.leadId), $expr: { $eq: [{ $convert: { input: "$assignedSalesPerson", to: "objectId", onError: null, onNull: null } }, memberId] } } },
+      { $lookup: { from: User.collection.name, pipeline: [{ $match: { _id: memberId, role: "Sales Executive", teamLeader: leaderId } }, { $project: { name: 1, email: 1, role: 1 } }], as: "member" } },
+      { $match: { "member.0": { $exists: true } } },
+      related(LeadActivity.collection.name, "activities", actorLookup),
+      related("followups", "followUps", followUpLookup),
+      related("quotations", "quotations", [{ $match: { isDeleted: { $ne: true } } }, { $sort: { createdAt: -1, _id: -1 } }]),
+      { $set: { assignedSalesPerson: { $arrayElemAt: ["$member", 0] } } },
+      { $project: { member: 0 } },
+    ]).readConcern("snapshot");
+    if (!result) return res.status(404).json({ success: false, message: "Lead not found or access denied" });
+    const { activities, followUps, quotations, ...lead } = result;
+    if (!lead.assignmentWorkspace) {
+      for (const field of ["remarks", "requirements", "requirementDescription", "expectedStartDate", "projectType"]) delete lead[field];
+      lead.leadStatus = "Assigned";
+    }
+    return res.status(200).json({ success: true, data: { lead, activities, followUps, quotations } });
+  } catch {
+    return res.status(500).json({ success: false, message: "Unable to fetch team lead details" });
   }
 };
 
@@ -377,6 +459,7 @@ function prepareUpdate(body, existingLead, allowedFields) {
     throw new LeadRequestError(400, "Use plain lead fields for updates");
   }
   const data = { ...body };
+  if (Object.hasOwn(data, "assignmentWorkspace")) throw new LeadRequestError(403, "Assignment workspace cannot be changed directly");
 
   if (Object.hasOwn(data, "estimatedProjectBudget")) {
     const value = data.estimatedProjectBudget;
@@ -436,6 +519,18 @@ function prepareUpdate(body, existingLead, allowedFields) {
   return data;
 }
 
+async function startNewWorkspace(previous, session) {
+  await LeadWorkspaceArchive.create([{
+    leadId: previous._id,
+    assignmentWorkspace: previous.assignmentWorkspace || null,
+    assignedSalesPerson: previous.assignedSalesPerson || null,
+    snapshot: previous.toObject ? previous.toObject() : previous,
+  }], { session });
+  return new mongoose.Types.ObjectId();
+}
+
+const workspaceUnset = { remarks: 1, requirements: 1, requirementDescription: 1, expectedStartDate: 1, projectType: 1 };
+
 function assignmentChange(previous, next) {
   return {
     field: "assignedSalesPerson",
@@ -485,11 +580,38 @@ async function saveLeadUpdate(req, res, drawer = false) {
       }
       await validateAssignee(data.assignedSalesPerson, session);
       const assignmentRequested = Object.hasOwn(data, "assignedSalesPerson") && data.assignedSalesPerson != null && String(data.assignedSalesPerson) !== String(previous.assignedSalesPerson ?? "");
+      const assignmentChanged = Object.hasOwn(data, "assignedSalesPerson") && String(data.assignedSalesPerson ?? "") !== String(previous.assignedSalesPerson ?? "");
       if (assignmentRequested) data.leadStatus = "Assigned";
+      if (assignmentChanged) {
+        data.assignmentWorkspace = await startNewWorkspace(previous, session);
+        if (Object.hasOwn(data, "remarks")) {
+          const submitted = req.body.remarks.trim();
+          if (submitted === String(previous.remarks || "").trim()) delete data.remarks;
+          else data.remarks = submitted;
+        }
+        for (const field of ["requirementDescription", "expectedStartDate", "projectType"]) {
+          if (Object.hasOwn(data, field) && !valuesAreDifferent(getNestedValue(previous, field), field === "expectedStartDate" && data[field] ? new Date(data[field]) : data[field])) delete data[field];
+        }
+        const newRequirements = {};
+        for (const field of Object.keys(data).filter((key) => key.startsWith("requirements."))) {
+          const value = data[field];
+          if (valuesAreDifferent(getNestedValue(previous, field), value)) {
+            const parts = field.split(".").slice(1);
+            let target = newRequirements;
+            for (const part of parts.slice(0, -1)) target = target[part] ||= {};
+            target[parts.at(-1)] = value;
+          }
+          delete data[field];
+        }
+        if (Object.keys(newRequirements).length) data.requirements = newRequirements;
+      }
+
+      const unset = { ...workspaceUnset };
+      for (const field of Object.keys(unset)) if (Object.hasOwn(data, field)) delete unset[field];
 
       const updated = Object.keys(data).length ? await Lead.findOneAndUpdate(
         filter,
-        { $set: data },
+        { $set: data, ...(assignmentChanged ? { $unset: unset } : {}) },
         { returnDocument: "after", runValidators: true, session }
       ) : previous;
 
@@ -498,7 +620,7 @@ async function saveLeadUpdate(req, res, drawer = false) {
       }
 
       const changes = Object.keys(data)
-        .filter(field => field !== "assignedSalesPerson")
+        .filter(field => field !== "assignedSalesPerson" && field !== "assignmentWorkspace")
         .flatMap(field => {
           const selection = field.startsWith("requirements.workSelections.");
           const name = field.split(".").at(-1);
@@ -513,13 +635,14 @@ async function saveLeadUpdate(req, res, drawer = false) {
       if (assignment.oldValue !== assignment.newValue) {
         const [activity] = await LeadActivity.create([{
           leadId: updated._id,
+          assignmentWorkspace: assignmentChanged ? previous.assignmentWorkspace || null : updated.assignmentWorkspace || null,
           performedBy: req.user.id,
           action: "LEAD_ASSIGNED",
           changes: [assignment],
           description: "Lead assigned to a different team member",
         }], { session });
         if (assignment.newValue) {
-          const event = { eventKey: `lead-assignment:${activity._id}`, title: assignment.oldValue ? "Lead Reassigned" : "Lead Assigned", message: `Lead ${updated.customerName} ${assignment.oldValue ? "reassigned" : "assigned"}.`, recordType: "lead", recordId: updated._id, recordNumber: updated.leadNumber || "" };
+          const event = { eventKey: `lead-assignment:${activity._id}`, title: assignment.oldValue ? "Lead Reassigned" : "Lead Assigned", message: `Lead ${updated.customerName} ${assignment.oldValue ? "reassigned" : "assigned"}.`, recordType: "lead", recordId: updated._id, recordNumber: updated.leadNumber || "", assignmentWorkspace: updated.assignmentWorkspace || null };
           await notificationEvents.notifyAdminsInTransaction([event], session);
           await notificationEvents.notifySalesExecutiveInTransaction([event], assignment.newValue, session);
         }
@@ -528,6 +651,7 @@ async function saveLeadUpdate(req, res, drawer = false) {
       if (changes.length) {
         const [activity] = await LeadActivity.create([{
           leadId: updated._id,
+          assignmentWorkspace: assignmentChanged ? previous.assignmentWorkspace || null : updated.assignmentWorkspace || null,
           performedBy: req.user.id,
           action: "LEAD_UPDATED",
           changes,
@@ -611,7 +735,6 @@ const bulkAssignLeads = async (req, res) => {
       }
 
       const previousLeads = await Lead.find(filter)
-        .select("_id assignedSalesPerson leadNumber customerName leadStatus")
         .session(session)
         .lean();
 
@@ -631,11 +754,16 @@ const bulkAssignLeads = async (req, res) => {
       }
 
       const reassignedLeads = previousLeads.filter((lead) => String(lead.assignedSalesPerson ?? "") !== String(assignee._id));
+      for (const previous of reassignedLeads) {
+        const assignmentWorkspace = await startNewWorkspace(previous, session);
+        previous.nextAssignmentWorkspace = assignmentWorkspace;
+        await Lead.updateOne({ _id: previous._id }, { $set: { assignmentWorkspace }, $unset: workspaceUnset }, { session });
+      }
       const statusChanges = reassignedLeads.filter((lead) => lead.leadStatus !== "Assigned");
       if (statusChanges.length) {
         const result = await Lead.updateMany({ _id: { $in: statusChanges.map((lead) => lead._id) } }, { $set: { leadStatus: "Assigned" } }, { runValidators: true, session });
         if (result.matchedCount !== statusChanges.length) throw new LeadRequestError(409, "Selected leads changed. Refresh the leads before trying again.");
-        const statusActivities = await LeadActivity.insertMany(statusChanges.map((lead) => ({ leadId: lead._id, performedBy: req.user.id, action: "LEAD_UPDATED", changes: [{ field: "leadStatus", oldValue: lead.leadStatus ?? null, newValue: "Assigned" }], description: "Lead status updated on assignment" })), { session });
+        const statusActivities = await LeadActivity.insertMany(statusChanges.map((lead) => ({ leadId: lead._id, assignmentWorkspace: lead.assignmentWorkspace || null, performedBy: req.user.id, action: "LEAD_UPDATED", changes: [{ field: "leadStatus", oldValue: lead.leadStatus ?? null, newValue: "Assigned" }], description: "Lead status updated on assignment" })), { session });
         const byId = new Map(statusChanges.map((lead) => [String(lead._id), lead]));
         await notificationEvents.notifyAdminsInTransaction(statusActivities.map((activity) => {
           const lead = byId.get(String(activity.leadId));
@@ -647,6 +775,7 @@ const bulkAssignLeads = async (req, res) => {
         const change = assignmentChange(lead.assignedSalesPerson, assignee._id);
         return change.oldValue === change.newValue ? [] : [{
           leadId: lead._id,
+          assignmentWorkspace: lead.assignmentWorkspace || null,
           performedBy: req.user.id,
           action: "LEAD_ASSIGNED",
           changes: [change],
@@ -660,7 +789,7 @@ const bulkAssignLeads = async (req, res) => {
         const assignmentEvents = savedActivities.map((activity) => {
           const lead = leadById.get(String(activity.leadId));
           const oldValue = activity.changes[0].oldValue;
-          return { eventKey: `lead-assignment:${activity._id}`, title: oldValue ? "Lead Reassigned" : "Lead Assigned", message: `Lead ${lead.customerName} ${oldValue ? "reassigned" : "assigned"}.`, recordType: "lead", recordId: lead._id, recordNumber: lead.leadNumber || "" };
+          return { eventKey: `lead-assignment:${activity._id}`, title: oldValue ? "Lead Reassigned" : "Lead Assigned", message: `Lead ${lead.customerName} ${oldValue ? "reassigned" : "assigned"}.`, recordType: "lead", recordId: lead._id, recordNumber: lead.leadNumber || "", assignmentWorkspace: lead.nextAssignmentWorkspace || null };
         });
         await notificationEvents.notifyAdminsInTransaction(assignmentEvents, session);
         await notificationEvents.notifySalesExecutiveInTransaction(assignmentEvents, assignee._id, session);
@@ -693,7 +822,7 @@ const getLeadActivities = async (req, res) => {
       ...getLeadAccessFilter(req),
     };
 
-    const lead = await Lead.findOne(filter).select("_id");
+    const lead = await Lead.findOne(filter).select("_id assignmentWorkspace");
 
     if (!lead) {
       return res.status(404).json({
@@ -704,6 +833,7 @@ const getLeadActivities = async (req, res) => {
 
     const activities = await LeadActivity.find({
       leadId: id,
+      ...(req.user.role === "Admin" ? {} : { assignmentWorkspace: lead.assignmentWorkspace || null }),
     })
       .populate("performedBy", "name email role")
       .sort({ createdAt: -1, _id: -1 });
@@ -796,6 +926,17 @@ const getLeadActivities = async (req, res) => {
   }
 };
 
+const getLeadWorkspaceHistory = async (req, res) => {
+  if (req.user.role !== "Admin") return res.status(403).json({ success: false, message: "Admin access required" });
+  if (!mongoose.isObjectIdOrHexString(req.params.id)) return res.status(400).json({ success: false, message: "Invalid Lead ID" });
+  try {
+    const data = await LeadWorkspaceArchive.find({ leadId: req.params.id }).sort({ createdAt: -1 }).lean();
+    return res.status(200).json({ success: true, data });
+  } catch {
+    return res.status(500).json({ success: false, message: "Unable to fetch lead history" });
+  }
+};
+
 
 // Delete Lead - Admin Only
 const deleteLead = async (req, res) => {
@@ -841,6 +982,8 @@ module.exports = {
   createLead,
   getAllLeads,
   getTeamLeads,
+  getTeamMember,
+  getTeamMemberLead,
   getSingleLead,
   updateLead,
   updateLeadFromDrawer,
@@ -848,4 +991,5 @@ module.exports = {
   bulkAssignLeads,
   deleteLead,
   getLeadActivities,
+  getLeadWorkspaceHistory,
 };

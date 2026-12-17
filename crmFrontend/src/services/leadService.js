@@ -7,6 +7,8 @@ export const getAllLeads = async () => {
 };
 
 export const getTeamLeads = () => api("/leads/team");
+export const getTeamMember = (id, signal) => api(`/leads/team/${encodeURIComponent(id)}`, { signal });
+export const getTeamMemberLead = (memberId, leadId, signal) => api(`/leads/team/${encodeURIComponent(memberId)}/leads/${encodeURIComponent(leadId)}`, { signal });
 
 // Create new lead
 export const createLead = async (leadData) => {
@@ -23,6 +25,9 @@ export const getSingleLead = async (id) => {
 
 export const getLeadActivities = (id, signal) =>
   api(`/leads/${id}/activities`, { signal });
+
+export const getLeadWorkspaceHistory = (id, signal) =>
+  api(`/leads/${id}/workspace-history`, { signal });
 
 export const getDrawerAssignees = (id, signal) =>
   api(`/leads/${id}/drawer/assignees`, { signal });

@@ -14,6 +14,10 @@ const materialCategorySchema = new mongoose.Schema(
       trim: true,
       default: "",
     },
+    translations: {
+      categoryName: { zhCN: { type: String, trim: true } },
+      description: { zhCN: { type: String, trim: true } },
+    },
     status: {
       type: String,
       enum: ["Active", "Inactive"],

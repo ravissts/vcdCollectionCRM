@@ -4,6 +4,7 @@ import { createMaterial, updateMaterial } from "../../services/materialService";
 import { getAllCategories, getSubcategories } from "../../services/materialCategoryService";
 import { calculateMaterialRate } from "../quotations/calculations";
 import { billingUnits, calculateDirectMeasurement } from "./measurementCalculation";
+import { categoryLabel } from "./categoryLabel";
 
 const currency = new Intl.NumberFormat("en-IN", { style: "currency", currency: "INR" });
 const inputClass = "mt-1 w-full rounded-lg border border-[#E4E0D8] bg-white px-3 py-2 text-sm text-[#252525] focus:outline-none focus:ring-2 focus:ring-[#B99550]";
@@ -15,7 +16,7 @@ const initialValues = {
 };
 
 export default function MaterialForm({ material, onCancel, onCreated, embedded = false }) {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const dialogRef = useRef(null);
   const submitting = useRef(false);
   const [values, setValues] = useState(() => Object.fromEntries(
@@ -114,7 +115,7 @@ export default function MaterialForm({ material, onCancel, onCreated, embedded =
           {error && <p role="alert" className="rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-700">{error}</p>}
           {optionsError && <p role="alert" className="rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-700">{optionsError}</p>}
           <section className="space-y-3"><h3 className="font-semibold">{t("materials.basicInformation")}</h3><div className="grid gap-4 sm:grid-cols-2">
-            <label className={labelClass}>{t("materials.category")} *<select className={inputClass} required value={values.materialCategory} onChange={(event) => change("materialCategory", event.target.value)}><option value="">{t("materials.selectOption")}</option>{material && values.materialCategory && !selectedCategory && <option value={values.materialCategory}>{values.materialCategory}</option>}{categoryOptions.map((category) => <option key={category._id} value={category.categoryName}>{category.categoryName}</option>)}</select></label>
+            <label className={labelClass}>{t("materials.category")} *<select className={inputClass} required value={values.materialCategory} onChange={(event) => change("materialCategory", event.target.value)}><option value="">{t("materials.selectOption")}</option>{material && values.materialCategory && !selectedCategory && <option value={values.materialCategory}>{values.materialCategory}</option>}{categoryOptions.map((category) => <option key={category._id} value={category.categoryName}>{categoryLabel(category, i18n.resolvedLanguage)}</option>)}</select></label>
             <label className={labelClass}>{t("materials.subcategory")} *<select required className={inputClass} disabled={!values.materialCategory} value={values.materialSubcategory} onChange={(event) => change("materialSubcategory", event.target.value)}><option value="">{t("materials.selectOption")}</option>{material && values.materialSubcategory && !subcategoryOptions.some((item) => item.subcategoryName === values.materialSubcategory) && <option value={values.materialSubcategory}>{values.materialSubcategory}</option>}{subcategoryOptions.map((subcategory) => <option key={subcategory._id} value={subcategory.subcategoryName}>{subcategory.subcategoryName}</option>)}</select></label>
             {renderInput("materialName", t("materials.name"), { required: true, autoFocus: true })}
             {renderInput("brandName", t("materials.brand"))}

@@ -6,6 +6,8 @@ const {
   createLead,
   getAllLeads,
   getTeamLeads,
+  getTeamMember,
+  getTeamMemberLead,
   getSingleLead,
   updateLead,
   updateLeadFromDrawer,
@@ -13,11 +15,13 @@ const {
   bulkAssignLeads,
   deleteLead,
   getLeadActivities,
+  getLeadWorkspaceHistory,
 } = require("../controllers/leadController");
 
 const authMiddleware = require("../middleware/authMiddleware");
 const User = require("../models/User");
 const mongoose = require("mongoose");
+const { ensureLegacyWorkspaces } = require("../services/legacyLeadWorkspace");
 
 router.use(authMiddleware, async (req, res, next) => {
   if (!mongoose.isObjectIdOrHexString(req.user?.id)) {
@@ -35,15 +39,19 @@ router.use(authMiddleware, async (req, res, next) => {
   req.user = { id: user._id, role: user.role };
   next();
 });
+router.use(ensureLegacyWorkspaces);
 
 // Protected Lead APIs
 router.post("/", createLead);
 router.get("/", getAllLeads);
 router.get("/team", getTeamLeads);
+router.get("/team/:id", getTeamMember);
+router.get("/team/:id/leads/:leadId", getTeamMemberLead);
 router.put("/bulk-assignment", bulkAssignLeads);
 
 // Lead Activity API
 router.get("/:id/activities", getLeadActivities);
+router.get("/:id/workspace-history", getLeadWorkspaceHistory);
 router.put("/:id/drawer", updateLeadFromDrawer);
 router.get("/:id/drawer/assignees", getDrawerAssignees);
 

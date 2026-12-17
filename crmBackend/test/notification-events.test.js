@@ -6,6 +6,7 @@ const LeadActivity = require("../src/models/LeadActivity");
 const User = require("../src/models/User");
 const Role = require("../src/models/Role");
 const Notification = require("../src/models/Notification");
+const LeadWorkspaceArchive = require("../src/models/LeadWorkspaceArchive");
 const events = require("../src/services/notificationEvents");
 const leadController = require("../src/controllers/leadController");
 const userController = require("../src/controllers/userController");
@@ -25,6 +26,7 @@ test("lead creation emits created and initial assignment events", async (t) => {
   t.mock.method(events, "notifySalesExecutiveInTransaction", async (items, recipient) => executiveEvents.push({ items, recipient }));
   const id = new mongoose.Types.ObjectId(); const assignee = new mongoose.Types.ObjectId(); const captured = [];
   t.mock.method(Lead.db, "transaction", async (fn) => fn({}));
+  t.mock.method(Lead, "exists", () => ({ session: async () => null }));
   t.mock.method(User, "findOne", () => chain({ _id: assignee }));
   t.mock.method(Lead, "findOne", () => chain(null));
   t.mock.method(Lead, "create", async ([doc]) => [{ ...doc, _id: id }]);
@@ -42,6 +44,7 @@ test("updates emit assigned, reassigned and changed status only for actual chang
   const id = new mongoose.Types.ObjectId(); const actor = new mongoose.Types.ObjectId(); const assignee = new mongoose.Types.ObjectId();
   let oldAssignee = null; let oldStatus = "New"; const captured = [];
   t.mock.method(Lead.db, "transaction", async (fn) => fn({}));
+  t.mock.method(LeadWorkspaceArchive, "create", async () => []);
   t.mock.method(User, "findOne", () => chain({ _id: assignee }));
   t.mock.method(Lead, "findOne", () => ({ session: async () => ({ _id: id, customerName: "Customer", leadStatus: oldStatus, assignedSalesPerson: oldAssignee }) }));
   t.mock.method(Lead, "findOneAndUpdate", async (filter, update) => ({ _id: id, customerName: "Customer", leadNumber: "LD-1", leadStatus: update.$set.leadStatus ?? oldStatus, assignedSalesPerson: update.$set.assignedSalesPerson ?? oldAssignee, populate: async function () { return this; } }));
@@ -78,6 +81,8 @@ test("bulk assignment emits one event per changed lead with distinct activity ke
   const first = new mongoose.Types.ObjectId(); const second = new mongoose.Types.ObjectId(); const assignee = new mongoose.Types.ObjectId(); const old = new mongoose.Types.ObjectId(); const actor = new mongoose.Types.ObjectId();
   const ids = [first, second]; const captured = [];
   t.mock.method(Lead.db, "transaction", async (fn) => fn({}));
+  t.mock.method(LeadWorkspaceArchive, "create", async () => []);
+  t.mock.method(Lead, "updateOne", async () => ({ matchedCount: 1 }));
   t.mock.method(User, "findOne", () => chain({ _id: assignee, name: "Assignee" }));
   t.mock.method(Lead, "find", () => chain([{ _id: first, customerName: "One", assignedSalesPerson: null }, { _id: second, customerName: "Two", assignedSalesPerson: old }]));
   t.mock.method(Lead, "updateMany", async () => ({ matchedCount: 2 }));
@@ -113,6 +118,7 @@ test("imported leads emit creation notifications within their save transaction",
 test("unassigned new leads always start New despite submitted status", async (t) => {
   const id = new mongoose.Types.ObjectId();
   t.mock.method(Lead.db, "transaction", async (fn) => fn({}));
+  t.mock.method(Lead, "exists", () => ({ session: async () => null }));
   t.mock.method(Lead, "findOne", () => chain(null));
   t.mock.method(Lead, "create", async ([doc]) => [{ ...doc, _id: id }]);
   t.mock.method(LeadActivity, "create", async () => [{ _id: new mongoose.Types.ObjectId() }]);
@@ -127,6 +133,8 @@ test("bulk assignment changes status only for newly assigned leads", async (t) =
   const first = new mongoose.Types.ObjectId(); const unchanged = new mongoose.Types.ObjectId(); const assignee = new mongoose.Types.ObjectId(); const actor = new mongoose.Types.ObjectId();
   const updates = []; const captured = [];
   t.mock.method(Lead.db, "transaction", async (fn) => fn({}));
+  t.mock.method(LeadWorkspaceArchive, "create", async () => []);
+  t.mock.method(Lead, "updateOne", async () => ({ matchedCount: 1 }));
   t.mock.method(User, "findOne", () => chain({ _id: assignee, name: "Assignee" }));
   t.mock.method(Lead, "find", () => chain([{ _id: first, customerName: "One", leadStatus: "Won", assignedSalesPerson: null }, { _id: unchanged, customerName: "Two", leadStatus: "Lost", assignedSalesPerson: assignee }]));
   t.mock.method(Lead, "updateMany", async (filter, update) => { updates.push({ filter, update }); return { matchedCount: filter._id.$in.length }; });

@@ -3,6 +3,7 @@ const mongoose = require("mongoose");
 const authMiddleware = require("../middleware/authMiddleware");
 const User = require("../models/User");
 const { createQuotation, getAllQuotations, getQuotationById, downloadQuotationPdf, updateQuotation, approveQuotation, rejectQuotation, deleteQuotation } = require("../controllers/quotationController");
+const { ensureLegacyWorkspaces } = require("../services/legacyLeadWorkspace");
 
 const router = express.Router();
 
@@ -19,6 +20,7 @@ router.use(authMiddleware, async (req, res, next) => {
     return res.status(500).json({ success: false, message: "Unable to verify account" });
   }
 });
+router.use(ensureLegacyWorkspaces);
 
 router.post("/", createQuotation);
 router.get("/", getAllQuotations);

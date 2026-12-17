@@ -8,7 +8,14 @@ const valueGroups = {
   role: "roles",
 };
 
+const optionKeys = {
+  projectType: { "Residential Interior Design": "residential", "Commercial Interior Design": "commercial", "Wooden & Modular Furniture Work": "wooden" },
+  projectScope: { "Full Interior": "full", "Partial Interior": "partial" },
+};
+
 export function leadValueLabel(t, field, value) {
+  const optionKey = optionKeys[field]?.[value];
+  if (optionKey) return t(`leads.options.${field}.${optionKey}`, { defaultValue: value });
   const group = valueGroups[field];
   if (!group || typeof value !== "string" || !value) return value;
   const key = field === "role" ? value : value.trim().toLowerCase().replace(/[\s-]+/g, "");
@@ -16,7 +23,7 @@ export function leadValueLabel(t, field, value) {
 }
 
 export function leadLocale(i18n) {
-  return i18n.resolvedLanguage === "ja" ? "ja-JP" : "en-IN";
+  return i18n.resolvedLanguage === "ja" ? "ja-JP" : i18n.resolvedLanguage === "zh-CN" ? "zh-CN" : "en-IN";
 }
 
 export function leadDate(value, locale, options = {}) {
@@ -47,6 +54,8 @@ errors.set("Lead not found", "leads.errors.notFound");
 errors.set("Unable to assign the selected leads", "leads.errors.assign");
 
 export function leadErrorLabel(t, { message, fallback }) {
+  if (normalizeMessage(message) === "Mobile number already exists") return t("leadForm.duplicateMobile", { defaultValue: "Mobile number already exists" });
+  if (normalizeMessage(message) === "Email address already exists") return t("leadForm.duplicateEmail", { defaultValue: "Email address already exists" });
   if (normalizeMessage(message) === "Mobile number must contain exactly 10 digits") return t("leadForm.mobileValidation", { defaultValue: "Mobile number must contain exactly 10 digits" });
   const key = errors.get(normalizeMessage(message));
   if (key) return t(key);

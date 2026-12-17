@@ -3,6 +3,7 @@ const mongoose = require("mongoose");
 const auth = require("../middleware/authMiddleware");
 const User = require("../models/User");
 const controller = require("../controllers/notificationController");
+const { ensureLegacyWorkspaces } = require("../services/legacyLeadWorkspace");
 const router = express.Router();
 
 router.use(auth, async (req, res, next) => {
@@ -14,6 +15,7 @@ router.use(auth, async (req, res, next) => {
     return next();
   } catch { return res.status(500).json({ success: false, message: "Unable to verify account" }); }
 });
+router.use(ensureLegacyWorkspaces);
 router.get("/", controller.list);
 router.patch("/read-all", controller.markAllRead);
 router.patch("/:id/read", controller.markRead);

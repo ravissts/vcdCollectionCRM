@@ -97,7 +97,7 @@ function leadData(overrides = {}) {
 }
 
 function seed(overrides) {
-  return Lead.create(leadData({ leadNumber: `TEST-${missingId()}`, ...overrides }));
+  return Lead.create(leadData({ leadNumber: `TEST-${missingId()}`, assignmentWorkspace: new mongoose.Types.ObjectId(), ...overrides }));
 }
 
 const endpoint = id => `/api/leads/${id}`;
@@ -107,6 +107,182 @@ const bulk = (actor, payload) => request("PUT", "/api/leads/bulk-assignment", us
 const history = (id, actor) => request("GET", `${endpoint(id)}/activities`, users[actor]?.token);
 const stored = id => Lead.findById(id).lean();
 const events = id => LeadActivity.find({ leadId: id }).lean();
+
+test("reassignment isolates previous workspace across lead, follow-up, activity and quotation APIs", async () => {
+  const FollowUp = require("../src/models/FollowUp");
+  const Quotation = require("../src/models/Quotation");
+  const Notification = require("../src/models/Notification");
+  const created = await create("admin", leadData({ assignedSalesPerson: users.salesA.id, remarks: "private old remarks", requirements: { customerRequirements: "private old requirement" } }));
+  expectStatus(created, 201);
+  const id = created.body.data._id;
+  const followUp = await FollowUp.create({ leadId: id, createdBy: users.salesA.id, followUpDate: new Date("2027-02-01"), followUpTime: "10:00", followUpType: "Call", discussionNotes: "private old note" });
+  const oldNotification = await Notification.create({ recipient: users.salesB.id, eventKey: `old-reminder-${id}`, title: "Old reminder", message: "private old reminder", recordType: "followUp", recordId: followUp._id });
+  const quotationId = new mongoose.Types.ObjectId();
+  await Quotation.collection.insertOne({ _id: quotationId, leadId: new mongoose.Types.ObjectId(id), createdBy: new mongoose.Types.ObjectId(users.salesA.id), isDeleted: false, approvalStatus: "Pending", createdAt: new Date(), updatedAt: new Date() });
+  expectStatus(await update(id, "admin", { assignedSalesPerson: users.salesB.id }), 200);
+  const newLead = await request("GET", endpoint(id), users.salesB.token);
+  expectStatus(newLead, 200);
+  assert.doesNotMatch(JSON.stringify(newLead.body), /private old/);
+  expectStatus(await request("GET", endpoint(id), users.salesA.token), 404);
+  const activity = await history(id, "salesB");
+  expectStatus(activity, 200);
+  assert.equal(activity.body.data.length, 0);
+  const followUps = await request("GET", "/api/follow-ups", users.salesB.token);
+  expectStatus(followUps, 200);
+  assert.ok(!followUps.body.data.some(item => item._id === String(followUp._id)));
+  const oldFollowUp = await request("GET", `/api/follow-ups/${followUp._id}`, users.salesB.token);
+  assert.equal(oldFollowUp.status, 403);
+  assert.notEqual((await request("PUT", `/api/follow-ups/${followUp._id}`, users.salesB.token, { status: "Completed" })).status, 200);
+  const currentFollowUp = await request("POST", "/api/follow-ups", users.salesB.token, { leadId: id, followUpDate: "2027-03-01", followUpTime: "11:30", followUpType: "Call", discussionNotes: "current workspace note" });
+  expectStatus(currentFollowUp, 201);
+  expectStatus(await request("GET", `/api/follow-ups/${currentFollowUp.body.data._id}`, users.salesB.token), 200);
+  assert.notEqual((await request("GET", `/api/follow-ups/${currentFollowUp.body.data._id}`, users.salesA.token)).status, 200);
+  const notifications = await request("GET", "/api/notifications", users.salesB.token);
+  expectStatus(notifications, 200);
+  assert.ok(!notifications.body.data.some(item => item._id === String(oldNotification._id)));
+  expectStatus(await request("PATCH", `/api/notifications/${oldNotification._id}/read`, users.salesB.token), 404);
+  const oldQuote = await request("GET", `/api/quotations/${quotationId}`, users.salesB.token);
+  expectStatus(oldQuote, 404);
+  expectStatus(await request("GET", `/api/quotations/${quotationId}/pdf`, users.salesB.token), 404);
+  const quotations = await request("GET", "/api/quotations", users.salesB.token);
+  expectStatus(quotations, 200);
+  assert.ok(!quotations.body.data.some(item => item._id === String(quotationId)));
+  expectStatus(await request("GET", `/api/quotations/${quotationId}`, users.salesA.token), 404);
+  const archive = await request("GET", `${endpoint(id)}/workspace-history`, users.admin.token);
+  expectStatus(archive, 200);
+  assert.match(JSON.stringify(archive.body), /private old remarks/);
+  expectStatus(await request("GET", `${endpoint(id)}/workspace-history`, users.salesB.token), 403);
+  expectStatus(await request("GET", `/api/follow-ups/${followUp._id}`, users.admin.token), 200);
+  expectStatus(await request("GET", `/api/quotations/${quotationId}`, users.admin.token), 200);
+  await FollowUp.deleteMany({ leadId: id });
+  await Notification.deleteOne({ _id: oldNotification._id });
+  await Quotation.deleteOne({ _id: quotationId });
+});
+
+test("bulk reassignment creates a fresh workspace and returning assignees cannot see an earlier workspace", async () => {
+  const created = await create("admin", leadData({ assignedSalesPerson: users.salesA.id, remarks: "first assignment note" }));
+  expectStatus(created, 201);
+  const id = created.body.data._id;
+  expectStatus(await bulk("admin", { leadIds: [id], assigneeId: users.salesB.id }), 200);
+  expectStatus(await update(id, "salesB", { remarks: "second assignment note" }), 200);
+  expectStatus(await bulk("admin", { leadIds: [id], assigneeId: users.salesA.id }), 200);
+  const returned = await request("GET", endpoint(id), users.salesA.token);
+  expectStatus(returned, 200);
+  assert.doesNotMatch(JSON.stringify(returned.body), /first assignment note|second assignment note/);
+  const archive = await request("GET", `${endpoint(id)}/workspace-history`, users.admin.token);
+  expectStatus(archive, 200);
+  assert.equal(archive.body.data.length, 2);
+  assert.match(JSON.stringify(archive.body), /first assignment note/);
+  assert.match(JSON.stringify(archive.body), /second assignment note/);
+  const activities = await history(id, "salesA");
+  expectStatus(activities, 200);
+  assert.equal(activities.body.data.length, 0);
+});
+
+test("mixed reassignment preserves newly submitted details without exposing the old workspace", async () => {
+  const created = await create("admin", leadData({ assignedSalesPerson: users.salesA.id, remarks: "old private note", requirements: { customerRequirements: "old private requirement", siteLocation: "old address" } }));
+  expectStatus(created, 201);
+  const id = created.body.data._id;
+  const result = await update(id, "admin", { assignedSalesPerson: users.salesB.id, customerName: "New name", remarks: "new note", requirements: { customerRequirements: "new requirement", siteLocation: "old address" } });
+  expectStatus(result, 200);
+  const fresh = await request("GET", endpoint(id), users.salesB.token);
+  expectStatus(fresh, 200);
+  assert.equal(fresh.body.data.customerName, "New name");
+  assert.equal(fresh.body.data.remarks, "new note");
+  assert.equal(fresh.body.data.requirements.customerRequirements, "new requirement");
+  assert.doesNotMatch(JSON.stringify(fresh.body), /old private note|old private requirement|old address/);
+  const archive = await request("GET", `${endpoint(id)}/workspace-history`, users.admin.token);
+  expectStatus(archive, 200);
+  assert.match(JSON.stringify(archive.body), /old private note/);
+  assert.match(JSON.stringify(archive.body), /old private requirement/);
+});
+
+test("unidentified legacy work is isolated before any assignee API returns it", async () => {
+  const FollowUp = require("../src/models/FollowUp");
+  const Quotation = require("../src/models/Quotation");
+  const Notification = require("../src/models/Notification");
+  const legacyId = new mongoose.Types.ObjectId();
+  const quoteId = new mongoose.Types.ObjectId();
+  const followId = new mongoose.Types.ObjectId();
+  await Lead.collection.insertOne({ _id: legacyId, leadNumber: `LEGACY-${legacyId}`, customerName: "Legacy Customer", mobileNumber: "9888888888", emailAddress: "legacy@example.test", assignedSalesPerson: new mongoose.Types.ObjectId(users.salesB.id), remarks: "legacy private remark", requirementDescription: "legacy private description", requirements: { customerRequirements: "legacy private requirement" }, leadStatus: "Won", createdAt: new Date(), updatedAt: new Date() });
+  await LeadActivity.collection.insertOne({ leadId: legacyId, performedBy: new mongoose.Types.ObjectId(users.salesA.id), action: "LEAD_UPDATED", description: "legacy private activity", changes: [], createdAt: new Date() });
+  await FollowUp.collection.insertOne({ _id: followId, leadId: legacyId, createdBy: new mongoose.Types.ObjectId(users.salesA.id), discussionNotes: "legacy private followup", followUpType: "Call", followUpDate: new Date("2027-01-01"), followUpTime: "10:00", status: "Pending" });
+  await Quotation.collection.insertOne({ _id: quoteId, leadId: legacyId, createdBy: new mongoose.Types.ObjectId(users.salesA.id), salespersonRemarks: "legacy private quotation", isDeleted: false, approvalStatus: "Pending", createdAt: new Date() });
+  await Notification.create({ recipient: users.salesB.id, eventKey: `legacy-followup-${followId}`, title: "Reminder", message: "legacy private reminder", recordType: "followUp", recordId: followId });
+  await Notification.create({ recipient: users.salesA.id, eventKey: `legacy-previous-${followId}`, title: "Reminder", message: "legacy private reminder", recordType: "followUp", recordId: followId });
+  const id = String(legacyId);
+  const [lead, followUps, quotes, activities, notifications] = await Promise.all([
+    request("GET", endpoint(id), users.salesB.token),
+    request("GET", "/api/follow-ups", users.salesB.token),
+    request("GET", "/api/quotations", users.salesB.token),
+    history(id, "salesB"),
+    request("GET", "/api/notifications", users.salesB.token),
+  ]);
+  for (const result of [lead, followUps, quotes, activities, notifications]) {
+    expectStatus(result, 200);
+    assert.doesNotMatch(JSON.stringify(result.body), /legacy private/);
+  }
+  assert.equal(lead.body.data.customerName, "Legacy Customer");
+  assert.equal(lead.body.data.mobileNumber, "9888888888");
+  assert.equal(lead.body.data.emailAddress, "legacy@example.test");
+  expectStatus(await request("GET", endpoint(id), users.salesA.token), 404);
+  assert.doesNotMatch(JSON.stringify((await request("GET", "/api/notifications", users.salesA.token)).body), /legacy private/);
+  expectStatus(await request("GET", `/api/quotations/${quoteId}`, users.salesA.token), 404);
+  expectStatus(await request("GET", `/api/quotations/${quoteId}`, users.salesB.token), 404);
+  assert.equal((await request("GET", `/api/follow-ups/${followId}`, users.salesB.token)).status, 403);
+  const archives = await request("GET", `${endpoint(id)}/workspace-history`, users.admin.token);
+  expectStatus(archives, 200);
+  assert.equal(archives.body.data.length, 1);
+  assert.match(JSON.stringify(archives.body), /legacy private remark/);
+  assert.match(JSON.stringify(archives.body), /legacy private requirement/);
+  assert.match(JSON.stringify((await history(id, "admin")).body), /legacy private activity/);
+  expectStatus(await request("GET", `/api/quotations/${quoteId}`, users.admin.token), 200);
+  expectStatus(await request("GET", `/api/follow-ups/${followId}`, users.admin.token), 200);
+});
+
+test("legacy isolation fails closed if historical work cannot be archived", async (t) => {
+  const Archive = require("../src/models/LeadWorkspaceArchive");
+  const id = new mongoose.Types.ObjectId();
+  await Lead.collection.insertOne({ _id: id, customerName: "Legacy", mobileNumber: "9777777777", assignedSalesPerson: new mongoose.Types.ObjectId(users.salesB.id), remarks: "private", leadStatus: "New" });
+  t.mock.method(Archive, "create", async () => { throw new Error("storage unavailable"); });
+  const result = await request("GET", endpoint(id), users.salesB.token);
+  expectStatus(result, 503);
+  assert.doesNotMatch(JSON.stringify(result.body), /private/);
+  const storedLead = await Lead.collection.findOne({ _id: id });
+  assert.equal(storedLead.remarks, "private");
+  assert.equal(storedLead.assignmentWorkspace, undefined);
+});
+
+test("newly created assigned leads retain their initial workspace", async () => {
+  const created = await create("admin", leadData({ assignedSalesPerson: users.salesA.id, remarks: "initial details" }));
+  expectStatus(created, 201);
+  const result = await request("GET", endpoint(created.body.data._id), users.salesA.token);
+  expectStatus(result, 200);
+  assert.equal(result.body.data.remarks, "initial details");
+});
+
+test("lead creation rejects duplicate mobile and case-insensitive email without side effects", async () => {
+  const first = await create("admin", leadData({ emailAddress: "First@gmail.com" }));
+  expectStatus(first, 201);
+  const mobile = await create("admin", leadData({ emailAddress: "other@example.com" }));
+  expectStatus(mobile, 409);
+  assert.match(mobile.body.message, /mobile number already exists/i);
+  const email = await create("admin", leadData({ mobileNumber: "9000000002", emailAddress: "  FIRST@GMAIL.COM  " }));
+  expectStatus(email, 409);
+  assert.match(email.body.message, /email address already exists/i);
+  assert.equal(await Lead.countDocuments(), 1);
+  assert.equal(await LeadActivity.countDocuments(), 1);
+  expectStatus(await create("admin", leadData({ mobileNumber: "9000000002", emailAddress: "" })), 201);
+});
+
+test("concurrent lead creation cannot save the same email twice", async () => {
+  const results = await Promise.all([
+    create("admin", leadData({ mobileNumber: "9000000001", emailAddress: "shared@gmail.com" })),
+    create("admin", leadData({ mobileNumber: "9000000002", emailAddress: "SHARED@gmail.com" })),
+  ]);
+  assert.deepEqual(results.map(result => result.status).sort(), [201, 409]);
+  assert.equal(await Lead.countDocuments(), 1);
+});
 
 const descriptions = {
   LEAD_CREATED: "Lead created successfully",
@@ -307,13 +483,13 @@ test("Project type changes preserve requirements and record only actual field ch
   };
   expectStatus(await update(id, "salesA", { requirements }), 200);
   expectStatus(await update(id, "salesA", { requirements }), 200);
-  assert.equal((await events(id)).length, 2);
+  assert.equal((await events(id)).length, 4);
   const changes = Object.entries(requirements).map(([field, value]) => [
     `requirements.${field}`,
     field === "siteVisitRequired" ? true : null,
     field === "expectedCompletionDate" ? "2028-02-29T00:00:00.000Z" : value,
   ]);
-  assertEvent((await events(id)).find(event => event.action === "LEAD_UPDATED"), id, "salesA", "LEAD_UPDATED", changes);
+  assertEvent((await events(id)).find(event => event.action === "LEAD_UPDATED" && String(event.performedBy) === users.salesA.id), id, "salesA", "LEAD_UPDATED", changes);
 
   expectStatus(await update(id, "admin", { projectType: commercial, requirements: { workstations: 12, commercialPropertyType: "Office" } }), 200);
   expectStatus(await update(id, "admin", { projectType: wooden, requirements: { kitchenCabinets: true } }), 200);
@@ -429,7 +605,7 @@ test("Admin can save all four Overview fields on another user's lead", async () 
   const records = await events(id);
   assert.equal(records.length, 2);
   assertEvent(records.find(record => record.action === "LEAD_UPDATED"), id, "admin", "LEAD_UPDATED",
-    changes.slice(0, 3).map(([field, , oldValue, newValue]) => [field, oldValue, field === "leadStatus" ? "Assigned" : newValue]));
+    changes.slice(0, 3).map(([field, , oldValue, newValue]) => [field, oldValue, field === "leadStatus" ? "Assigned" : field === "remarks" ? "Site visit booked" : newValue]));
   assertEvent(records.find(record => record.action === "LEAD_ASSIGNED"), id, "admin", "LEAD_ASSIGNED", [
     ["assignedSalesPerson", users.salesA.id, users.leader.id],
   ]);
@@ -570,7 +746,7 @@ test("updateLead logs changed assignment once and keeps mixed changes separate",
   assertEvent(records.find(event => event.action === "LEAD_ASSIGNED"), id, "admin", "LEAD_ASSIGNED",
     [["assignedSalesPerson", users.salesA.id, users.salesB.id]]);
   assertEvent(records.find(event => event.action === "LEAD_UPDATED"), id, "admin", "LEAD_UPDATED",
-    [["remarks", "Initial note", "Initial note\nReassigned"], ["leadStatus", "New", "Assigned"]]);
+    [["remarks", "Initial note", "Reassigned"], ["leadStatus", "New", "Assigned"]]);
 });
 
 test("updateLead tracks assignment from null and explicit unassignment", async () => {
@@ -713,11 +889,11 @@ test("getLeadActivities applies current direct assignment to each role", async (
 });
 
 test("getLeadActivities returns only the requested history newest first with projected actors", async () => {
-  const { id } = await seed({ assignedSalesPerson: users.salesA.id });
+  const { id, assignmentWorkspace } = await seed({ assignedSalesPerson: users.salesA.id });
   const other = await seed();
   const seeded = await LeadActivity.create([
-    { leadId: id, performedBy: users.admin.id, action: "LEAD_CREATED", createdAt: new Date("2027-01-01") },
-    { leadId: id, performedBy: users.salesA.id, action: "LEAD_UPDATED", createdAt: new Date("2027-01-02") },
+    { leadId: id, assignmentWorkspace, performedBy: users.admin.id, action: "LEAD_CREATED", createdAt: new Date("2027-01-01") },
+    { leadId: id, assignmentWorkspace, performedBy: users.salesA.id, action: "LEAD_UPDATED", createdAt: new Date("2027-01-02") },
     { leadId: other.id, performedBy: users.admin.id, action: "LEAD_CREATED", createdAt: new Date("2027-01-03") },
   ]);
   const response = await history(id, "salesA");
@@ -731,7 +907,10 @@ test("getLeadActivities returns only the requested history newest first with pro
   expectStatus(await history(id, "salesA"), 404);
   const reassigned = await history(id, "salesB");
   expectStatus(reassigned, 200);
-  assert.equal(reassigned.body.totalActivities, 4);
+  assert.equal(reassigned.body.totalActivities, 0);
+  const adminHistory = await history(id, "admin");
+  expectStatus(adminHistory, 200);
+  assert.equal(adminHistory.body.totalActivities, 4);
 });
 
 test("getLeadActivities returns tied timestamps and reflects actor changes", async () => {
@@ -929,6 +1108,94 @@ test("team lead endpoint is scoped to mapped executives and rejects other roles"
     expectStatus(await request("GET", "/api/leads/team", users.admin.token), 403);
   } finally {
     await User.updateOne({ _id: users.salesA.id }, { $unset: { teamLeader: 1 } });
+  }
+});
+
+test("team member detail returns only the authenticated leader's member and assigned lead details", async () => {
+  await User.updateOne({ _id: users.salesA.id }, { $set: { teamLeader: users.leader.id, mobile: "9000011111", department: "Sales" } });
+  try {
+    const own = await seed({ assignedSalesPerson: users.salesA.id, leadStatus: "Won", customerName: "Team Customer", remarks: "private team note" });
+    const outsider = await seed({ assignedSalesPerson: users.salesB.id, leadStatus: "Lost", customerName: "Other Customer" });
+    const legacy = await seed({ assignmentWorkspace: null, assignedSalesPerson: users.salesA.id, leadStatus: "Won", customerName: "Legacy Customer", projectType: "private legacy project" });
+    const stringAssignedId = new mongoose.Types.ObjectId();
+    const otherStringId = new mongoose.Types.ObjectId();
+    await Lead.collection.insertMany([
+      { _id: stringAssignedId, leadNumber: `TEST-${stringAssignedId}`, customerName: "String Assigned", assignedSalesPerson: users.salesA.id, assignmentWorkspace: new mongoose.Types.ObjectId(), leadStatus: "Pending" },
+      { _id: otherStringId, leadNumber: `TEST-${otherStringId}`, customerName: "Other String Assigned", assignedSalesPerson: users.salesB.id, assignmentWorkspace: new mongoose.Types.ObjectId(), leadStatus: "Won" },
+    ]);
+    const url = `/api/leads/team/${users.salesA.id}`;
+    const members = await request("GET", "/api/users", users.leader.token);
+    expectStatus(members, 200);
+    assert.deepEqual(members.body.data.map(item => item._id), [users.salesA.id]);
+    expectStatus(await request("GET", `/api/users/${users.salesB.id}`, users.leader.token), 404);
+    expectStatus(await request("GET", `/api/users/${users.salesA.id}`, users.leader.token), 200);
+    const detail = await request("GET", url, users.leader.token);
+    expectStatus(detail, 200);
+    assert.equal(detail.body.data.name, users.salesA.name);
+    assert.equal(detail.body.data.email, users.salesA.email);
+    assert.equal(detail.body.data.mobile, "9000011111");
+    assert.equal(detail.body.data.department, "Sales");
+    assert.deepEqual(new Set(detail.body.data.leads.map(item => item._id)), new Set([own.id, legacy.id, String(stringAssignedId)]));
+    assert.equal(detail.body.data.leads.find(item => item._id === legacy.id).leadStatus, "Assigned");
+    assert.equal(detail.body.data.leads.find(item => item._id === String(stringAssignedId)).leadStatus, "Pending");
+    const teamList = await request("GET", "/api/leads/team", users.leader.token);
+    expectStatus(teamList, 200);
+    assert.ok(teamList.body.data.some(item => item._id === String(stringAssignedId)));
+    assert.ok(!teamList.body.data.some(item => item._id === String(otherStringId)));
+    assert.doesNotMatch(JSON.stringify(detail.body), /private team note|private legacy project|Other Customer|password/);
+    assert.ok(!detail.body.data.leads.some(item => item._id === outsider.id));
+    expectStatus(await request("GET", `/api/leads/team/${users.salesB.id}`, users.leader.token), 404);
+    await Lead.collection.updateOne({ _id: stringAssignedId }, { $set: { assignedSalesPerson: users.salesB.id } });
+    const afterTransfer = await request("GET", url, users.leader.token);
+    expectStatus(afterTransfer, 200);
+    assert.ok(!afterTransfer.body.data.leads.some(item => item._id === String(stringAssignedId)));
+    expectStatus(await request("GET", url, users.salesA.token), 403);
+    expectStatus(await request("GET", url, users.admin.token), 403);
+    expectStatus(await request("GET", "/api/leads/team/not-an-id", users.leader.token), 400);
+    await User.updateOne({ _id: users.salesA.id }, { $unset: { teamLeader: 1 } });
+    expectStatus(await request("GET", url, users.leader.token), 404);
+    expectStatus(await request("GET", `/api/users/${users.salesA.id}`, users.leader.token), 404);
+  } finally {
+    await User.updateOne({ _id: users.salesA.id }, { $unset: { teamLeader: 1, mobile: 1, department: 1 } });
+  }
+});
+
+test("team lead drill-down exposes only the selected member's current lead workspace", async () => {
+  const FollowUp = require("../src/models/FollowUp");
+  const Quotation = require("../src/models/Quotation");
+  await User.updateOne({ _id: users.salesA.id }, { $set: { teamLeader: users.leader.id } });
+  await User.updateOne({ _id: users.salesB.id }, { $set: { teamLeader: users.leader.id } });
+  const quoteIds = [];
+  try {
+    const lead = await seed({ assignedSalesPerson: users.salesA.id, remarks: "current remark", requirements: { customerRequirements: "current requirement" } });
+    const other = await seed({ assignedSalesPerson: users.salesB.id });
+    const legacy = await seed({ assignedSalesPerson: users.salesA.id, assignmentWorkspace: null, remarks: "legacy secret", leadStatus: "Won" });
+    const workspace = lead.assignmentWorkspace;
+    const oldWorkspace = new mongoose.Types.ObjectId();
+    await LeadActivity.create([{ leadId: lead._id, assignmentWorkspace: workspace, performedBy: users.salesA.id, action: "LEAD_UPDATED", description: "current activity" }, { leadId: lead._id, assignmentWorkspace: oldWorkspace, performedBy: users.salesB.id, action: "LEAD_UPDATED", description: "old private activity" }]);
+    await FollowUp.create([{ leadId: lead._id, assignmentWorkspace: workspace, createdBy: users.salesA.id, followUpType: "Call", followUpDate: new Date(), followUpTime: "10:00", discussionNotes: "current follow-up" }, { leadId: lead._id, assignmentWorkspace: oldWorkspace, createdBy: users.salesB.id, followUpType: "Call", followUpDate: new Date(), followUpTime: "10:00", discussionNotes: "old private follow-up" }]);
+    const first = new mongoose.Types.ObjectId(); const second = new mongoose.Types.ObjectId(); quoteIds.push(first, second);
+    await Quotation.collection.insertMany([{ _id: first, quotationId: `QT-TEST-${first}`, leadId: lead._id, assignmentWorkspace: workspace, salespersonRemarks: "current quotation", isDeleted: false }, { _id: second, quotationId: `QT-TEST-${second}`, leadId: lead._id, assignmentWorkspace: oldWorkspace, salespersonRemarks: "old private quotation", isDeleted: false }]);
+    const path = `/api/leads/team/${users.salesA.id}/leads/${lead.id}`;
+    const result = await request("GET", path, users.leader.token);
+    expectStatus(result, 200);
+    for (const text of ["current remark", "current requirement", "current activity", "current follow-up", "current quotation"]) assert.match(JSON.stringify(result.body), new RegExp(text));
+    assert.doesNotMatch(JSON.stringify(result.body), /old private/);
+    const legacyResult = await request("GET", `/api/leads/team/${users.salesA.id}/leads/${legacy.id}`, users.leader.token);
+    expectStatus(legacyResult, 200);
+    assert.doesNotMatch(JSON.stringify(legacyResult.body), /legacy secret/);
+    assert.equal(legacyResult.body.data.lead.leadStatus, "Assigned");
+    expectStatus(await request("GET", `/api/leads/team/${users.salesA.id}/leads/${other.id}`, users.leader.token), 404);
+    expectStatus(await request("GET", path, users.salesA.token), 403);
+    await Lead.updateOne({ _id: lead._id }, { $set: { assignedSalesPerson: users.salesB.id } });
+    expectStatus(await request("GET", path, users.leader.token), 404);
+    await User.updateOne({ _id: users.salesA.id }, { $unset: { teamLeader: 1 } });
+    expectStatus(await request("GET", `/api/leads/team/${users.salesA.id}/leads/${other.id}`, users.leader.token), 404);
+  } finally {
+    await User.updateOne({ _id: users.salesA.id }, { $unset: { teamLeader: 1 } });
+    await User.updateOne({ _id: users.salesB.id }, { $unset: { teamLeader: 1 } });
+    await Quotation.deleteMany({ _id: { $in: quoteIds } });
+    await FollowUp.deleteMany({ discussionNotes: { $in: ["current follow-up", "old private follow-up"] } });
   }
 });
 

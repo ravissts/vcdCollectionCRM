@@ -20,6 +20,22 @@ const isAdmin = (req, res) => {
 const escapeRegex = (value) =>
   value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
+function validateTranslations(value) {
+  if (value === undefined) return true;
+  if (!value || typeof value !== "object" || Array.isArray(value)) return false;
+  return Object.entries(value).every(([field, text]) => ["categoryName", "description"].includes(field) &&
+    text && typeof text === "object" && !Array.isArray(text) &&
+    Object.entries(text).every(([language, item]) => language === "zhCN" && typeof item === "string"));
+}
+
+function localizeCategory(category, language) {
+  const chinese = /^zh(?:-CN)?(?:\s*[,;]|$)/i.test(language || "");
+  return { ...category,
+    displayName: (chinese && category.translations?.categoryName?.zhCN?.trim()) || category.categoryName,
+    displayDescription: (chinese && category.translations?.description?.zhCN?.trim()) || category.description || "",
+  };
+}
+
 // ================= CATEGORY =================
 
 // Create category
@@ -27,7 +43,8 @@ exports.createCategory = async (req, res) => {
   try {
     if (!isAdmin(req, res)) return;
 
-    const { categoryName, description } = req.body;
+    const { categoryName, description, translations } = req.body;
+    if (!validateTranslations(translations)) return res.status(400).json({ success: false, message: "Invalid category translations." });
 
     if (!categoryName?.trim()) {
       return res.status(400).json({
@@ -53,6 +70,7 @@ exports.createCategory = async (req, res) => {
     const category = await MaterialCategory.create({
       categoryName: categoryName.trim(),
       description,
+      translations,
       createdBy: req.user.id,
     });
 
@@ -85,7 +103,7 @@ exports.getCategories = async (req, res) => {
     return res.status(200).json({
       success: true,
       count: categories.length,
-      data: categories,
+      data: categories.map((category) => localizeCategory(category, req.headers?.["accept-language"])),
     });
   } catch (error) {
     return res.status(500).json({
@@ -100,7 +118,8 @@ exports.updateCategory = async (req, res) => {
   try {
     if (!isAdmin(req, res)) return;
 
-    const { categoryName, description } = req.body;
+    const { categoryName, description, translations } = req.body;
+    if (!validateTranslations(translations)) return res.status(400).json({ success: false, message: "Invalid category translations." });
 
     const category = await MaterialCategory.findById(req.params.id);
 
@@ -139,6 +158,12 @@ exports.updateCategory = async (req, res) => {
 
     if (description !== undefined) {
       category.description = description;
+    }
+
+    if (translations) {
+      for (const field of ["categoryName", "description"]) {
+        if (Object.hasOwn(translations[field] || {}, "zhCN")) category.set(`translations.${field}.zhCN`, translations[field].zhCN.trim());
+      }
     }
 
     await category.save();

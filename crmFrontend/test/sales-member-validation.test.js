@@ -1,0 +1,26 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { duplicateMemberMessage } from "../src/components/salesTeam/memberDuplicateValidation.js";
+import { createServer } from "vite";
+import React from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+
+test("duplicates normalize email and mobile while excluding the edited member", () => {
+  const users = [{ _id: "one", email: "Person@Example.com", mobile: "98765-43210" }, { _id: "two", email: "other@example.com" }];
+  assert.match(duplicateMemberMessage(users, { email: " person@example.COM " }), /email.*exists/i);
+  assert.match(duplicateMemberMessage(users, { mobile: "98765 43210" }), /mobile.*exists/i);
+  assert.equal(duplicateMemberMessage(users, { email: "Person@Example.com", mobile: "9876543210" }, "one"), "");
+  assert.match(duplicateMemberMessage(users, { email: "OTHER@example.com" }, "one"), /email.*exists/i);
+});
+
+test("edit displays an optional password field and create requires it", async () => {
+  const server = await createServer({ server: { middlewareMode: true }, appType: "custom", logLevel: "silent" });
+  try {
+    const { default: Form } = await server.ssrLoadModule("/src/components/salesTeam/SalesTeamForm.jsx");
+    const edit = renderToStaticMarkup(React.createElement(Form, { initialData: { _id: "one" } }));
+    const create = renderToStaticMarkup(React.createElement(Form));
+    assert.match(edit, /Leave blank to keep current password/);
+    assert.doesNotMatch(edit.match(/<input[^>]*name="password"[^>]*>/)[0], /required/);
+    assert.match(create.match(/<input[^>]*name="password"[^>]*>/)[0], /required/);
+  } finally { await server.close(); }
+});

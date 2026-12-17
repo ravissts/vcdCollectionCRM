@@ -7,6 +7,7 @@ const notificationSchema = new mongoose.Schema({
   message: { type: String, required: true, trim: true },
   recordType: { type: String, enum: ["lead", "followUp", "quotation", "user"], required: true },
   recordId: { type: mongoose.Schema.Types.ObjectId, required: true },
+  assignmentWorkspace: { type: mongoose.Schema.Types.ObjectId, default: null },
   recordNumber: { type: String, default: "" },
   readAt: { type: Date, default: null },
   deletedAt: { type: Date, default: null },
