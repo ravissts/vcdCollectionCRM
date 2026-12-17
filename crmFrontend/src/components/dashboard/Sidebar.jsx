@@ -7,7 +7,10 @@ import {
   FileText,
   ShieldCheck,
   Package,
+  BarChart3,
+  ChevronDown,
 } from "lucide-react";
+import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import brandLogo from "../../assets/italian-bagga-transparent.png";
 
@@ -18,6 +21,7 @@ function Sidebar({
 }) {
   const { t } = useTranslation();
   const isSalesExecutive = user?.role === "Sales Executive";
+  const [reportsOpen, setReportsOpen] = useState(false);
 
   const salesItems = isSalesExecutive
     ? [
@@ -68,6 +72,7 @@ function Sidebar({
         {
           name: "Dashboard",
           labelKey: "common.dashboard",
+          page: ["Admin", "Team Leader"].includes(user?.role) ? "Dashboard" : undefined,
           icon: LayoutDashboard,
         },
         {
@@ -134,7 +139,7 @@ function Sidebar({
         </p>
 
         <div className="space-y-1">
-          {isSalesExecutive && renderMenuItem({
+          {(isSalesExecutive || user?.role === "Admin") && renderMenuItem({
             name: "Dashboard",
             labelKey: "common.dashboard",
             page: "Dashboard",
@@ -163,9 +168,15 @@ function Sidebar({
             page: "Materials",
             icon: Package,
           })}
-          {comingNextItems.map((item) =>
+          {comingNextItems.filter((item) => user?.role !== "Admin" || item.name !== "Dashboard").map((item) =>
             renderMenuItem(item, !item.page)
           )}
+          {["Admin", "Team Leader", "Sales Executive"].includes(user?.role) && <>
+            <button type="button" aria-expanded={reportsOpen} aria-controls="reports-menu" onClick={() => setReportsOpen((open) => !open)} className="w-full flex items-center gap-3 px-3 py-3 rounded-lg text-[14px] font-medium text-[#D0CEC9] hover:bg-[#252421] hover:text-white">
+              <BarChart3 size={18} strokeWidth={1.8} /><span className="flex-1 text-left">{t("reports.menu")}</span><ChevronDown size={16} className={reportsOpen ? "rotate-180" : ""} />
+            </button>
+            {reportsOpen && <div id="reports-menu" className="ml-6 border-l border-[#45413B] pl-2"><button type="button" onClick={() => onNavigate?.("Salesperson-wise Report")} className={`w-full rounded-lg px-3 py-2 text-left text-sm ${activePage === "Salesperson-wise Report" ? "bg-[#302F2D] text-white" : "text-[#D0CEC9] hover:bg-[#252421] hover:text-white"}`}>{t("reports.salespersonReport")}</button></div>}
+          </>}
         </div>
       </div>
 

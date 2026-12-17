@@ -6,6 +6,8 @@ export const getAllLeads = async () => {
   return await api("/leads");
 };
 
+export const getTeamLeads = () => api("/leads/team");
+
 // Create new lead
 export const createLead = async (leadData) => {
   return await api("/leads", {

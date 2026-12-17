@@ -12,6 +12,9 @@ const { resolveMeasurementConfiguration } = require("../services/measurementConf
 const { calculateQuotation, calculateMaterialRate } = require("../services/quotationCalculations");
 const { generateQuotationPdf } = require("../services/quotationPdf");
 const { prepareDirectMeasurement } = require("./materialController");
+const Notification = require("../models/Notification");
+const { notifyQuotationRejected } = require("../services/notificationEvents");
+const notificationEvents = require("../services/notificationEvents");
 
 const roles = ["Admin", "Team Leader", "Sales Executive"];
 const createFields = ["leadId", "items", "discountAmount", "additionalCharges", "salespersonRemarks"];
@@ -135,6 +138,7 @@ async function createQuotation(req, res) {
     const sectionGst = items.every((item) => item.measurementSnapshot?.calculationVersion === 3);
     if (sectionGst) for (const item of items) { item.gstRate = 18; item.measurementSnapshot.sectionGst = true; }
     const totals = calculateQuotation(items, req.body.discountAmount === undefined ? 0 : req.body.discountAmount, req.body.additionalCharges === undefined ? 0 : req.body.additionalCharges, { sectionGst });
+    await notificationEvents.ensureNotificationIndexes();
     const quotation = await Quotation.db.transaction(async (session) => {
       for (const id of ids.sort()) {
         const locked = await Material.updateOne({ _id: id, materialStatus: "Active" }, { $inc: { __v: 1 } }, { session, timestamps: false });
@@ -157,6 +161,7 @@ async function createQuotation(req, res) {
         createdBy: req.user.id,
       });
       await document.save({ session });
+      await notificationEvents.notifyAdminsInTransaction([{ eventKey: `quotation-submitted:${document._id}`, title: "Quotation Submitted", message: `Quotation ${document.quotationId} submitted.`, recordType: "quotation", recordId: document._id, recordNumber: document.quotationId || "" }], session);
       return document;
     });
     return res.status(201).json({ success: true, message: "Quotation created successfully", data: quotation });
@@ -182,11 +187,18 @@ async function getQuotationById(req, res) {
   if (!roles.includes(req.user?.role)) return sendError(res, 403, "Access denied");
   if (!mongoose.isObjectIdOrHexString(req.params.id)) return sendError(res, 400, "Invalid quotation ID");
   try {
-    const quotation = req.user.role !== "Admin" ? (await assignedQuotations(req.user, req.params.id))[0] : await Quotation.findOne({ _id: req.params.id, isDeleted: { $ne: true } })
+    let quotation = req.user.role !== "Admin" ? (await assignedQuotations(req.user, req.params.id))[0] : await Quotation.findOne({ _id: req.params.id, isDeleted: { $ne: true } })
       .populate("createdBy", "name role")
       .populate("leadId", "leadNumber customerName assignedSalesPerson").lean();
+    let creatorOnly = false;
+    if (!quotation && req.user.role === "Sales Executive") {
+      quotation = await Quotation.findOne({ _id: req.params.id, createdBy: req.user.id, isDeleted: { $ne: true } })
+        .populate("createdBy", "name role").populate("leadId", "leadNumber customerName assignedSalesPerson").lean();
+      creatorOnly = Boolean(quotation);
+    }
     if (!quotation) return sendError(res, 404, "Quotation not found or access denied");
-    return res.status(200).json({ success: true, data: serializeQuotation(quotation, req.user.role) });
+    const data = serializeQuotation(quotation, req.user.role);
+    return res.status(200).json({ success: true, data: creatorOnly ? { ...data, canEdit: false } : data });
   } catch (error) {
     return handleError(res, error, "Unable to fetch quotation");
   }
@@ -312,6 +324,7 @@ async function approveQuotation(req, res) {
   if (invalid) return invalid;
   if (!isAllowedObject(req.body, ["expectedVersion"])) return sendError(res, 400, "Submit only expectedVersion");
   try {
+    await notificationEvents.ensureNotificationIndexes();
     const result = await withQuotation(req, async (current, session) => {
       if (current.approvalStatus === "Approved") workflowError(409, "Quotation is already approved");
       const user = await User.findOne({ _id: req.user.id, isActive: true }).select("name").session(session).lean();
@@ -325,9 +338,34 @@ async function approveQuotation(req, res) {
         { session, returnDocument: "after", runValidators: true }
       );
       if (!updated) workflowError(409, "Quotation changed; reload and try again");
+      const event = { eventKey: `quotation-approved:${current._id}:${req.body.expectedVersion}`, title: "Quotation Approved", message: `Quotation ${current.quotationId || ""} approved.`, recordType: "quotation", recordId: current._id, recordNumber: current.quotationId || "" };
+      await notificationEvents.notifyAdminsInTransaction([event], session);
+      await notificationEvents.notifySalesExecutiveInTransaction([event], current.createdBy, session);
       return updated;
     });
     return res.status(200).json({ success: true, message: "Quotation approved successfully", data: result });
+  } catch (error) { return workflowResponse(res, error); }
+}
+
+async function rejectQuotation(req, res) {
+  if (!["Admin", "Team Leader"].includes(req.user?.role)) return sendError(res, 403, "Access denied");
+  const invalid = validWorkflowRequest(req, res);
+  if (invalid) return invalid;
+  if (!isAllowedObject(req.body, ["expectedVersion", "reason"]) || typeof req.body.reason !== "string" || !req.body.reason.trim() || req.body.reason.trim().length > 2000) return sendError(res, 400, "Enter a rejection reason (up to 2000 characters)");
+  try {
+    await Notification.init();
+    const result = await withQuotation(req, async (current, session) => {
+      if (current.approvalStatus !== "Pending") workflowError(409, "Only pending quotations can be rejected");
+      const updated = await Quotation.findOneAndUpdate(
+        { _id: current._id, isDeleted: { $ne: true }, approvalStatus: "Pending", ...versionFilter(req.body.expectedVersion) },
+        { $set: { approvalStatus: "Rejected", rejectionReason: req.body.reason.trim(), rejectedBy: req.user.id, rejectedAt: new Date() }, $inc: { __v: 1 } },
+        { session, returnDocument: "after", runValidators: true }
+      );
+      if (!updated) workflowError(409, "Quotation changed; reload and try again");
+      await notifyQuotationRejected({ eventKey: `quotation-rejected:${current._id}:${req.body.expectedVersion}`, title: "Quotation Rejected", message: `Quotation rejected: ${req.body.reason.trim()}`, recordType: "quotation", recordId: current._id, recordNumber: current.quotationId || "" }, current.createdBy, session);
+      return updated;
+    });
+    return res.status(200).json({ success: true, message: "Quotation rejected successfully", data: result });
   } catch (error) { return workflowResponse(res, error); }
 }
 
@@ -350,4 +388,4 @@ async function deleteQuotation(req, res) {
   } catch (error) { return workflowResponse(res, error); }
 }
 
-module.exports = { createQuotation, getAllQuotations, getQuotationById, downloadQuotationPdf, updateQuotation, approveQuotation, deleteQuotation };
+module.exports = { createQuotation, getAllQuotations, getQuotationById, downloadQuotationPdf, updateQuotation, approveQuotation, rejectQuotation, deleteQuotation };

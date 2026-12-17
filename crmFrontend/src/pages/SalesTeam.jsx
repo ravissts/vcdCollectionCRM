@@ -9,13 +9,14 @@ import ConfirmDeleteModal from "../layouts/ConfirmDeleteModal";
 
 import {
   getAllUsers,
+  getSingleUser,
   createUser,
   updateUser,
   deleteUser,
   updateUserStatus,
 } from "../services/userService";
 
-function SalesTeam() {
+function SalesTeam({ notificationRecord }) {
   const [users, setUsers] = useState([]);
 
   const [showForm, setShowForm] = useState(false);
@@ -57,6 +58,13 @@ function SalesTeam() {
   useEffect(() => {
     fetchUsers();
   }, []);
+
+  useEffect(() => {
+    if (notificationRecord?.type !== "user") return undefined;
+    let active = true;
+    getSingleUser(notificationRecord.id).then(({ data }) => { if (active) setViewUser(data); }).catch((err) => { if (active) setError(err.message || "Unable to load team member."); });
+    return () => { active = false; };
+  }, [notificationRecord]);
 
   // Summary Counts
   const totalMembers = users.length;
@@ -315,6 +323,8 @@ function SalesTeam() {
         <SalesTeamForm
           key={selectedUser?._id || "new-member"}
           initialData={selectedUser}
+          canAssignTeamLeader={loggedInUser?.role === "Admin"}
+          teamLeaders={users.filter((user) => user.role === "Team Leader" && (user.isActive || user._id === (selectedUser?.teamLeader?._id || selectedUser?.teamLeader)))}
           onSubmit={handleSubmitMember}
           onCancel={() => {
             setShowForm(false);

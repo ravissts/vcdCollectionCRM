@@ -3,17 +3,10 @@ import { leadDate, leadErrorLabel, leadFieldLabel, leadLocale, leadValueLabel } 
 import { useEffect, useRef, useState } from "react";
 import { X } from "lucide-react";
 import { getDrawerAssignees, getLeadActivities } from "../../services/leadService";
+import LeadFollowUps from "./LeadFollowUps";
 import LeadRequirementsForm, { LeadRequirementsReadOnly } from "./LeadRequirementsForm";
+import { standardStatuses, displayStatus, editableDisplayStatus, isSalesStatusLocked } from "./leadStatusRules";
 
-const tabs = ["Overview", "Requirements", "Activity"];
-
-const standardStatuses = [
-  "New",
-  "Follow-up",
-  "Converted",
-  "Lost",
-  "Closed",
-];
 
 const formatDateInput = (value) => {
   if (!value) return "";
@@ -28,9 +21,11 @@ const primary =
 
 function LeadOverview({
   lead,
-  statuses = [],
   saving,
   canEdit,
+  canEditStatus,
+  canFollowUp,
+  statusLocked,
   overviewDraft,
   setOverviewDraft,
   assignees,
@@ -44,12 +39,6 @@ function LeadOverview({
     currency: "INR",
     maximumFractionDigits: 2,
   });
-  const statusOptions = [
-    ...new Set(
-      [...standardStatuses, ...statuses, lead.leadStatus].filter(Boolean)
-    ),
-  ];
-
   const updateDraft = (field, value) => {
     setOverviewDraft((previous) => ({
       ...previous,
@@ -96,7 +85,7 @@ function LeadOverview({
   return (
     <div className="space-y-5">
       <div className="grid gap-3 rounded-lg border border-[#E4E0D8] bg-[#FAF9F6] p-3 sm:grid-cols-2">
-        {canEdit ? (
+        {canEditStatus ? (
           <>
             <label className="block text-xs font-medium text-[#555149]">
               {t("leads.fields.leadStatus")}
@@ -104,16 +93,18 @@ function LeadOverview({
                 name="leadStatus"
                 className={input}
                 value={overviewDraft.leadStatus}
-                disabled={saving}
+                disabled={saving || statusLocked}
                 onChange={(event) => updateDraft("leadStatus", event.target.value)}
               >
-                <option value="">{t("leadDrawer.noStatus")}</option>
-                {statusOptions.map((status) => (
+                {!displayStatus(lead.leadStatus) && <option value="" disabled>Select a status</option>}
+                {lead.leadStatus === "Assigned" && <option value="Assigned" disabled>Assigned</option>}
+                {(canFollowUp || lead.leadStatus === "Follow-up") && <option value="Follow-up" disabled={!canFollowUp}>Follow-up</option>}
+                {standardStatuses.map((status) => (
                   <option key={status} value={status}>{leadValueLabel(t, "leadStatus", status)}</option>
                 ))}
               </select>
             </label>
-            <label className="block text-xs font-medium text-[#555149]">
+            {canEdit ? <label className="block text-xs font-medium text-[#555149]">
               {t("leads.fields.assignedSalesPerson")}
               <select
                 name="assignedSalesPerson"
@@ -131,8 +122,10 @@ function LeadOverview({
                   <option key={person._id} value={person._id}>{person.name} ({leadValueLabel(t, "role", person.role)})</option>
                 ))}
               </select>
-            </label>
-            {assigneeError && (
+            </label> : <div><p className="text-xs font-medium text-[#555149]">{t("leads.fields.assignedSalesPerson")}</p><p className="mt-1 text-sm text-[#252525]">{lead.assignedSalesPerson?.name || "-"}</p></div>}
+            {statusLocked && <p className="text-xs text-[#858078] sm:col-span-2">{displayStatus(lead.leadStatus) ? "Final status is locked. An Admin or Team Leader can correct it." : `Existing status (${lead.leadStatus || "not set"}) needs correction by an Admin or Team Leader.`}</p>}
+            {!statusLocked && !displayStatus(lead.leadStatus) && <p className="text-xs text-[#858078] sm:col-span-2">Existing status ({lead.leadStatus || "not set"}) needs correction.</p>}
+            {canEdit && assigneeError && (
               <div className="flex items-center gap-2 text-xs sm:col-span-2">
                 <p role="alert" className="text-red-700">{leadErrorLabel(t, assigneeError)}</p>
                 <button
@@ -332,14 +325,14 @@ function LeadActivityHistory({ leadId }) {
         if (!controller.signal.aborted) {
           const activities = Array.isArray(data) ? data : [];
 
-          // Display the complete timeline from oldest to newest.
-          const chronologicalHistory = [...activities].sort(
+          // Keep the latest activity at the top, preserving the API order for ties.
+          const newestFirst = [...activities].sort(
             (a, b) =>
-              new Date(a.createdAt).getTime() -
-              new Date(b.createdAt).getTime()
+              new Date(b.createdAt).getTime() -
+              new Date(a.createdAt).getTime()
           );
 
-          setHistory(chronologicalHistory);
+          setHistory(newestFirst);
         }
       })
       .catch((error) => {
@@ -446,12 +439,12 @@ function LeadActivityHistory({ leadId }) {
 }
 
 
+
 function LeadView({
   lead,
   onClose,
   onUpdate,
   onUpdateRequirements,
-  statuses,
   user,
 }) {
   const { t } = useTranslation();
@@ -460,7 +453,13 @@ function LeadView({
   const canEdit = user?.role === "Admin" || (
     user?.role === "Sales Executive" && Boolean(user.id) && assignedId === user.id
   );
+  const canFollowUp = user?.role === "Sales Executive" && canEdit;
+  const canManageFollowUps = user?.role === "Admin" || canFollowUp;
+  const canViewFollowUps = canManageFollowUps || (user?.role === "Team Leader" && Boolean(user.id) && String(assignedId) === String(user.id));
+  const tabs = canViewFollowUps ? ["Overview", "Requirements", "Follow-up", "Activity"] : ["Overview", "Requirements", "Activity"];
   const canEditRequirements = canEdit;
+  const canEditStatus = canEdit || (user?.role === "Team Leader" && Boolean(user.id) && String(assignedId) === String(user.id));
+  const statusLocked = user?.role === "Sales Executive" && isSalesStatusLocked(lead.leadStatus);
 
   const [tab, setTab] = useState("Overview");
   const [saving, setSaving] = useState(false);
@@ -472,18 +471,18 @@ function LeadView({
   const [requirementsVersion, setRequirementsVersion] = useState(0);
 
   const [overviewDraft, setOverviewDraft] = useState({
-    leadStatus: lead.leadStatus || "",
+    leadStatus: editableDisplayStatus(lead.leadStatus),
     assignedSalesPerson: assignedId || "",
     expectedStartDate: formatDateInput(lead.expectedStartDate),
-    remarks: lead.remarks || "",
+    remarks: "",
   });
 
   useEffect(() => {
     setOverviewDraft({
-      leadStatus: lead.leadStatus || "",
+      leadStatus: editableDisplayStatus(lead.leadStatus),
       assignedSalesPerson: assignedId || "",
       expectedStartDate: formatDateInput(lead.expectedStartDate),
-      remarks: lead.remarks || "",
+      remarks: "",
     });
   }, [assignedId, lead.leadStatus, lead.expectedStartDate, lead.remarks]);
 
@@ -517,20 +516,21 @@ function LeadView({
   }, []);
 
   const saveOverview = async () => {
-    if (!canEdit || saving) return;
+    if (!canEditStatus || saving) return;
 
     setSaving(true);
     setFeedback(null);
 
     try {
       await onUpdate(lead._id, {
-        leadStatus: overviewDraft.leadStatus,
-        ...(overviewDraft.assignedSalesPerson !== assignedId && {
+        ...(!statusLocked && overviewDraft.leadStatus && overviewDraft.leadStatus !== lead.leadStatus && { leadStatus: overviewDraft.leadStatus }),
+        ...(canEdit && overviewDraft.assignedSalesPerson !== assignedId && {
           assignedSalesPerson: overviewDraft.assignedSalesPerson,
         }),
-        expectedStartDate: overviewDraft.expectedStartDate || null,
-        remarks: overviewDraft.remarks,
+        ...(canEdit && { expectedStartDate: overviewDraft.expectedStartDate || null }),
+        ...(canEdit && overviewDraft.remarks.trim() && { remarks: overviewDraft.remarks.trim() }),
       });
+      setOverviewDraft((current) => ({ ...current, remarks: "" }));
       setFeedback({ key: "leadDrawer.updated" });
     } catch (error) {
       setFeedback({
@@ -642,7 +642,7 @@ function LeadView({
                   : "border-transparent text-[#555149] hover:text-[#252525]"
               }`}
             >
-              {t("leadDrawer.tabs." + name)}
+              {t("leadDrawer.tabs." + name, { defaultValue: name })}
             </button>
           ))}
         </div>
@@ -656,9 +656,11 @@ function LeadView({
           >
             <LeadOverview
               lead={lead}
-              statuses={statuses}
               saving={saving}
               canEdit={canEdit}
+              canEditStatus={canEditStatus}
+              canFollowUp={canFollowUp}
+              statusLocked={statusLocked}
               overviewDraft={overviewDraft}
               setOverviewDraft={setOverviewDraft}
               assignees={assignees}
@@ -685,6 +687,10 @@ function LeadView({
             )}
           </section>
 
+          {canViewFollowUps && <section id="lead-panel-Follow-up" role="tabpanel" aria-labelledby="lead-tab-Follow-up" hidden={tab !== "Follow-up"}>
+            {tab === "Follow-up" && <LeadFollowUps lead={lead} user={user} canManage={canManageFollowUps} />}
+          </section>}
+
           <section
             id="lead-panel-Activity"
             role="tabpanel"
@@ -695,7 +701,7 @@ function LeadView({
           </section>
         </div>
 
-        {tab === "Overview" && canEdit && (
+        {tab === "Overview" && canEditStatus && (
           <footer className="flex shrink-0 flex-wrap items-center justify-end gap-3 border-t border-[#E4E0D8] bg-[#FAF9F6] px-4 py-3 sm:px-5">
             {feedback && (
               <p

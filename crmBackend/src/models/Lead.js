@@ -251,6 +251,7 @@ const leadSchema = new mongoose.Schema(
    leadStatus: {
   type: String,
   enum: [
+    "Pending",
     "New",
     "Assigned",
     "Contacted",
@@ -265,6 +266,7 @@ const leadSchema = new mongoose.Schema(
     "Follow-up",
     "Won",
     "Lost",
+    "Closed",
     "On Hold",
   ],
   default: "New",

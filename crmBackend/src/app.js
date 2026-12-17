@@ -14,6 +14,7 @@ const roleRoutes = require("./routes/roleRoutes");
 const materialRoutes = require("./routes/materialRoutes");
 const quotationRoutes = require("./routes/quotationRoutes");
 const materialCategoryRoutes = require("./routes/materialCategoryRoutes");
+const notificationRoutes = require("./routes/notificationRoutes");
 
 // Middleware
 app.use(cors());
@@ -37,4 +38,5 @@ app.use("/api/roles", roleRoutes);
 app.use("/api/materials", materialRoutes);
 app.use("/api/quotations", quotationRoutes);
 app.use("/api/material-categories", materialCategoryRoutes);
+app.use("/api/notifications", notificationRoutes);
 module.exports = app;

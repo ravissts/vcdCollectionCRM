@@ -1,13 +1,13 @@
 import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { getAllQuotations, getQuotationById, approveQuotation, deleteQuotation, downloadQuotationPdf } from "../services/quotationService";
+import { getAllQuotations, getQuotationById, approveQuotation, rejectQuotation, deleteQuotation, downloadQuotationPdf } from "../services/quotationService";
 import QuotationForm from "../components/quotations/QuotationForm";
 import QuotationDetails from "../components/quotations/QuotationDetails";
 
 const currency = new Intl.NumberFormat("en-IN", { style: "currency", currency: "INR" });
 const buttonClass = "rounded-lg border border-[#E4E0D8] px-3 py-2 text-sm text-[#252525] hover:bg-[#E9E1D1] disabled:opacity-50";
 
-export default function Quotations({ user }) {
+export default function Quotations({ user, notificationRecord }) {
   const { t, i18n } = useTranslation();
   const [quotations, setQuotations] = useState(null);
   const [loading, setLoading] = useState(true);
@@ -20,6 +20,7 @@ export default function Quotations({ user }) {
   const [viewId, setViewId] = useState(null);
   const [editing, setEditing] = useState(null);
   const [pending, setPending] = useState(false);
+  useEffect(() => { if (notificationRecord?.type === "quotation") setViewId(notificationRecord.id); }, [notificationRecord]);
   useEffect(() => {
     const controller = new AbortController();
     getAllQuotations(controller.signal)
@@ -38,6 +39,8 @@ export default function Quotations({ user }) {
   async function action(quotation, kind) {
     if (pending) return;
     if (kind === "delete" && !window.confirm(t("quotations.confirmDelete"))) return;
+    const reason = kind === "reject" ? window.prompt("Enter a rejection reason") : null;
+    if (kind === "reject" && (!reason || !reason.trim())) return;
     setPending(true); setError("");
     try {
       if (kind === "edit") {
@@ -56,9 +59,10 @@ export default function Quotations({ user }) {
         } finally { URL.revokeObjectURL(url); }
       } else {
         if (kind === "approve") await approveQuotation(quotation._id, quotation.__v ?? 0);
+        else if (kind === "reject") await rejectQuotation(quotation._id, quotation.__v ?? 0, reason.trim());
         else await deleteQuotation(quotation._id, quotation.__v ?? 0);
         refresh();
-        setNotice(t(kind === "approve" ? "quotations.approvedMessage" : "quotations.deletedMessage"));
+        setNotice(kind === "reject" ? "Quotation rejected." : t(kind === "approve" ? "quotations.approvedMessage" : "quotations.deletedMessage"));
       }
     } catch (requestError) { setError(requestError.message); }
     finally { setPending(false); }
@@ -87,12 +91,13 @@ export default function Quotations({ user }) {
                 <td className="px-3 py-3 text-sm text-[#555149]">{quotation.projectType || "-"}</td>
                 <td className="px-3 py-3 text-sm text-[#555149]">{quotation.totalEstimatedCost == null ? "-" : currency.format(quotation.totalEstimatedCost)}</td>
                 <td className="px-3 py-3 text-sm text-[#555149]">{createdDate && !Number.isNaN(createdDate.getTime()) ? createdDate.toLocaleDateString(i18n.language) : "-"}</td>
-                <td className="px-3 py-3 text-sm text-[#555149]">{t(quotation.approvalStatus === "Approved" ? "quotations.approved" : "quotations.pending")}{user?.role === "Sales Executive" && quotation.everApproved && <span className="block text-xs">{t("quotations.locked")}</span>}</td>
+                <td className="px-3 py-3 text-sm text-[#555149]">{quotation.approvalStatus === "Rejected" ? "Rejected" : t(quotation.approvalStatus === "Approved" ? "quotations.approved" : "quotations.pending")}{user?.role === "Sales Executive" && quotation.everApproved && <span className="block text-xs">{t("quotations.locked")}</span>}</td>
                 <td className="px-3 py-3"><div className="flex items-center gap-3 whitespace-nowrap text-sm">
                   <button type="button" className="text-[#555149] hover:text-[#A1844B]" onClick={() => setViewId(quotation._id)}>{t("common.view")}</button>
                   {canEdit && <button type="button" disabled={pending} className="text-[#555149] hover:text-[#A1844B] disabled:opacity-50" onClick={() => action(quotation, "edit")}>{t("common.edit")}</button>}
                   {["Admin", "Team Leader", "Sales Executive"].includes(user?.role) && quotation.approvalStatus === "Approved" && <button type="button" disabled={pending} className="text-[#555149] hover:text-[#A1844B] disabled:opacity-50" onClick={() => action(quotation, "pdf")}>{t("quotations.downloadPdf")}</button>}
                   {privileged && quotation.approvalStatus !== "Approved" && <button type="button" disabled={pending} className="text-[#555149] hover:text-[#A1844B] disabled:opacity-50" onClick={() => action(quotation, "approve")}>{t("quotations.approve")}</button>}
+                  {privileged && quotation.approvalStatus === "Pending" && <button type="button" disabled={pending} className="text-[#555149] hover:text-red-700 disabled:opacity-50" onClick={() => action(quotation, "reject")}>Reject</button>}
                   {user?.role === "Admin" && <button type="button" disabled={pending} className="text-[#858078] hover:text-red-700 disabled:opacity-50" onClick={() => action(quotation, "delete")}>{t("common.delete")}</button>}
                 </div></td>
               </tr>;

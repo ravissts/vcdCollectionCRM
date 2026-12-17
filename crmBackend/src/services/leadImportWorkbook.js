@@ -121,6 +121,7 @@ async function readWorkbook(buffer) {
         messages.push(`${column.label}: ${error.message}`);
       }
     });
+    lead.leadStatus = lead.assignedSalesPerson ? "Assigned" : "New";
     try {
       await lead.validate();
     } catch (validation) {

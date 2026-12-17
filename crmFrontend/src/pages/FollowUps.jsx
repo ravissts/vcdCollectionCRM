@@ -8,6 +8,7 @@ import { getAllLeads } from "../services/leadService";
 
 import {
   getAllFollowUps,
+  getSingleFollowUp,
   createFollowUp,
   updateFollowUp,
 } from "../services/followUpService";
@@ -21,7 +22,7 @@ import {
   CalendarClock,
 } from "lucide-react";
 
-function FollowUps({ user }) {
+function FollowUps({ user, notificationRecord }) {
   const isSalesExecutive = user?.role === "Sales Executive";
 
   const [followUps, setFollowUps] = useState([]);
@@ -82,6 +83,13 @@ function FollowUps({ user }) {
   useEffect(() => {
     fetchData();
   }, [user?.role]);
+
+  useEffect(() => {
+    if (notificationRecord?.type !== "followUp") return undefined;
+    let active = true;
+    getSingleFollowUp(notificationRecord.id).then(({ data }) => { if (active) { setEditingFollowUp(data); setShowForm(true); } }).catch((err) => { if (active) setError(err.message || "Unable to load follow-up."); });
+    return () => { active = false; };
+  }, [notificationRecord]);
 
   // Format date for date input without timezone shifting
   const formatDateForInput = (date) => {

@@ -1,8 +1,9 @@
 
 import { Search, Bell, LogOut } from "lucide-react";
 import { useTranslation } from "react-i18next";
+import NotificationBell from "./NotificationBell";
 
-function Navbar({ pageTitle, user, onLogout }) {
+function Navbar({ pageTitle, user, onLogout, onOpenNotification }) {
   const { t, i18n } = useTranslation();
 
   return (
@@ -50,14 +51,7 @@ function Navbar({ pageTitle, user, onLogout }) {
         </div>
 
         {/* Notifications */}
-        <button
-          type="button"
-          className="relative w-9 h-9 flex items-center justify-center rounded-lg text-[#625F58] hover:bg-[#F3F0E7] transition"
-          aria-label={t("navbar.notifications")}
-        >
-          <Bell size={19} strokeWidth={1.8} />
-          <span className="absolute top-[6px] right-[6px] w-2 h-2 rounded-full bg-[#B99550] border border-white"></span>
-        </button>
+        {["Admin", "Sales Executive"].includes(user?.role) ? <NotificationBell onOpenRecord={onOpenNotification} /> : <button type="button" className="relative w-9 h-9 flex items-center justify-center rounded-lg text-[#625F58]" aria-label={t("navbar.notifications")}><Bell size={19} strokeWidth={1.8} /></button>}
 
         {/* Divider */}
         <div className="h-9 w-px bg-[#E4E0D8]"></div>

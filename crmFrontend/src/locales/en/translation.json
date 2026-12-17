@@ -1,4 +1,5 @@
 {
+  "reports": {"menu": "Reports", "salespersonReport": "Salesperson-wise Report", "description": "Lead counts by team member, based on current assignment.", "ownDescription": "Your currently assigned leads.", "teamLeaderScope": "Your access is limited to directly assigned leads. Sales Executive reports are available to Admin.", "serial": "S.No.", "name": "Salesperson Name", "assigned": "Assigned Leads", "won": "Won", "lost": "Lost", "pending": "Pending", "loading": "Loading report...", "loadError": "Unable to load the report.", "empty": "No team members found.", "unclassified_one": "{{count}} assigned lead has an unrecognized status and is not included in Won, Lost or Pending.", "unclassified_other": "{{count}} assigned leads have unrecognized statuses and are not included in Won, Lost or Pending."},
   "quotations": {
     "measurementUnitMismatch": "The selected material unit does not match an active supported measurement configuration for this subcategory.", "measurementUnitOverride": "Using this material unit?s configured measurement settings. Please check the displayed fields and formula.",
     "measurementFormula": "Formula",

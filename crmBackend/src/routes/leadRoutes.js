@@ -5,6 +5,7 @@ const router = express.Router();
 const {
   createLead,
   getAllLeads,
+  getTeamLeads,
   getSingleLead,
   updateLead,
   updateLeadFromDrawer,
@@ -38,6 +39,7 @@ router.use(authMiddleware, async (req, res, next) => {
 // Protected Lead APIs
 router.post("/", createLead);
 router.get("/", getAllLeads);
+router.get("/team", getTeamLeads);
 router.put("/bulk-assignment", bulkAssignLeads);
 
 // Lead Activity API

@@ -47,6 +47,7 @@ errors.set("Lead not found", "leads.errors.notFound");
 errors.set("Unable to assign the selected leads", "leads.errors.assign");
 
 export function leadErrorLabel(t, { message, fallback }) {
+  if (normalizeMessage(message) === "Mobile number must contain exactly 10 digits") return t("leadForm.mobileValidation", { defaultValue: "Mobile number must contain exactly 10 digits" });
   const key = errors.get(normalizeMessage(message));
   if (key) return t(key);
   const fields = message?.match(/^You are not allowed to update: (.+)$/)?.[1];

@@ -5,6 +5,7 @@ function FollowUpForm({
   onSubmit,
   onCancel,
   saving = false,
+  fixedLead = null,
 }) {
   const isEditMode = Boolean(followUp);
 
@@ -41,6 +42,9 @@ function FollowUpForm({
       }
     });
 
+    if (fixedLead && !isEditMode) followUpData.leadId = fixedLead._id;
+    if (fixedLead && isEditMode && !formData.get("nextFollowUpDate")) followUpData.nextFollowUpDate = null;
+
     // Edit mode mein leadId update nahi karna hai.
     if (isEditMode) {
       delete followUpData.leadId;
@@ -49,9 +53,7 @@ function FollowUpForm({
     onSubmit?.(followUpData);
   };
 
-  const selectedLead = isEditMode
-    ? followUp?.leadId
-    : null;
+  const selectedLead = isEditMode ? followUp?.leadId : fixedLead;
 
   return (
     <form
@@ -81,10 +83,10 @@ function FollowUpForm({
 
           <div>
             <label className={labelClass}>
-              {isEditMode ? "Selected Lead" : "Select Lead *"}
+              {isEditMode || fixedLead ? "Selected Lead" : "Select Lead *"}
             </label>
 
-            {isEditMode ? (
+            {isEditMode || fixedLead ? (
               <div className={`${inputClass} bg-[#F8F7F3]`}>
                 <p className="font-medium">
                   {selectedLead?.leadNumber || "Lead"}
@@ -207,8 +209,8 @@ function FollowUpForm({
               </p>
             </div>
 
-            {/* Status - Edit Mode Only */}
-            {isEditMode && (
+            {/* Follow-up status is independent of lead status. */}
+            {(isEditMode || fixedLead) && (
               <div>
                 <label className={labelClass}>
                   Follow-Up Status *
@@ -218,6 +220,7 @@ function FollowUpForm({
                   name="status"
                   className={inputClass}
                   defaultValue={followUp?.status || "Pending"}
+                  disabled={!isEditMode}
                   required
                 >
                   <option value="Pending">Pending</option>
@@ -225,6 +228,7 @@ function FollowUpForm({
                   <option value="Rescheduled">Rescheduled</option>
                   <option value="Missed">Missed</option>
                 </select>
+                {!isEditMode && <p className="mt-1 text-xs text-[#858078]">New follow-ups start as Pending. You can change the status after saving.</p>}
               </div>
             )}
           </div>
@@ -260,7 +264,7 @@ function FollowUpForm({
 
         <button
           type="submit"
-          disabled={saving || (!isEditMode && leads.length === 0)}
+          disabled={saving || (!isEditMode && !fixedLead && leads.length === 0)}
           className="px-5 py-2.5 text-sm font-medium text-white bg-[#24231F] rounded-lg hover:bg-[#302F2D] disabled:opacity-50"
         >
           {saving

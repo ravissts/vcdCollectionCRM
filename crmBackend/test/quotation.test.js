@@ -58,7 +58,10 @@ test("restricts creation and refuses frontend snapshots or calculated fields", a
 });
 
 test("uses assigned lead and active material snapshots when creating", async (context) => {
+  context.mock.method(require("../src/services/notificationEvents"), "ensureNotificationIndexes", async () => {});
   mockConfiguration(context);
+  const notificationCalls = [];
+  context.mock.method(require("../src/services/notificationEvents"), "notifyAdminsInTransaction", async (events) => notificationCalls.push(...events));
   const leadId = new mongoose.Types.ObjectId();
   const userId = new mongoose.Types.ObjectId();
   const materialId = new mongoose.Types.ObjectId();
@@ -88,6 +91,8 @@ test("uses assigned lead and active material snapshots when creating", async (co
   assert.equal(saved.totalEstimatedCost, 2830.82);
   assert.equal(saved.requirement, "Kitchen");
   assert.equal(saved.estimatedArea, 50);
+  assert.equal(notificationCalls.length, 3);
+  assert.ok(notificationCalls.every((event) => event.title === "Quotation Submitted" && event.eventKey === `quotation-submitted:${event.recordId}`));
 });
 
 test("limits list and detail to directly assigned lead IDs", async (context) => {
@@ -97,6 +102,12 @@ test("limits list and detail to directly assigned lead IDs", async (context) => 
   context.mock.method(Quotation, "aggregate", (pipeline) => {
     assert.equal(String(pipeline.find((stage) => stage.$match?.["assignedLead.assignedSalesPerson"]).$match["assignedLead.assignedSalesPerson"]), String(userId));
     return { readConcern: async (level) => { assert.equal(level, "snapshot"); return []; } };
+  });
+  context.mock.method(Quotation, "findOne", (filter) => {
+    assert.equal(Object.hasOwn(filter, "approvalStatus"), false);
+    assert.deepEqual(filter.isDeleted, { $ne: true });
+    assert.equal(String(filter.createdBy), String(userId));
+    return { populate() { return this; }, lean: async () => null };
   });
   for (const role of ["Team Leader", "Sales Executive"]) {
     let res = response();
@@ -109,6 +120,7 @@ test("limits list and detail to directly assigned lead IDs", async (context) => 
 });
 
 test("does not create a quotation for an unassigned lead", async (context) => {
+  context.mock.method(require("../src/services/notificationEvents"), "ensureNotificationIndexes", async () => {});
   mockConfiguration(context);
   const id = new mongoose.Types.ObjectId();
   context.mock.method(Quotation.db, "transaction", async (callback) => callback({}));
@@ -276,6 +288,8 @@ test("measurement snapshots validate area and remain authoritative when editing"
 });
 
 test("new items use the matching material unit configuration and reject mismatches", async (context) => {
+  context.mock.method(require("../src/services/notificationEvents"), "ensureNotificationIndexes", async () => {});
+  context.mock.method(require("../src/services/notificationEvents"), "notifyAdminsInTransaction", async () => {});
   const id = new mongoose.Types.ObjectId();
   const area = { isActive: true, measurementType: "AREA", formula: "length * width * quantity", resultUnit: "Sq.ft.", fields: ["length", "width", "quantity"].map((fieldKey) => ({ fieldKey, label: fieldKey, unit: fieldKey === "quantity" ? "" : "ft", required: true, min: 0 })) };
   const length = { isActive: true, measurementType: "LENGTH", formula: "length * quantity", resultUnit: "Running ft.", fields: ["length", "quantity"].map((fieldKey) => ({ fieldKey, label: fieldKey, unit: fieldKey === "quantity" ? "" : "ft", required: true, min: 0 })) };
@@ -313,4 +327,39 @@ test("versioned unit measurement snapshots remain authoritative on quotation edi
   const res = response();
   await controller.updateQuotation({ user: { role: "Admin", id }, params: { id: String(id) }, body: { expectedVersion: 0, items: [{ itemId: String(id), quantity: 999, measurementValues: { length: 2.5, width: 3 } }] } }, res);
   assert.equal(res.code, 200); assert.equal(captured.items[0].quantity, 7.5); assert.equal(captured.items[0].estimatedRate, 10); assert.equal(captured.items[0].measurementSnapshot.resultUnit, "Sq.m");
+});
+
+
+test("rejection validates roles, reason, and stores it with recipient notifications", async (context) => {
+  const Notification = require("../src/models/Notification");
+  const User = require("../src/models/User");
+  const id = new mongoose.Types.ObjectId(); const actor = new mongoose.Types.ObjectId(); const submitter = new mongoose.Types.ObjectId();
+  let res = response();
+  await controller.rejectQuotation({ user: { role: "Sales Executive", id: submitter }, params: { id: String(id) }, body: { expectedVersion: 0, reason: "Reason" } }, res);
+  assert.equal(res.code, 403);
+  res = response(); await controller.rejectQuotation({ user: { role: "Admin", id: actor }, params: { id: String(id) }, body: { expectedVersion: 0, reason: " " } }, res); assert.equal(res.code, 400);
+  context.mock.method(Notification, "init", async () => {});
+  context.mock.method(Notification, "bulkWrite", async (ops, options) => { assert.equal(ops.length, 2); assert.ok(options.session); assert.ok(ops.every((op) => op.updateOne.update.$setOnInsert.message.includes("Missing detail"))); });
+  context.mock.method(User, "find", () => ({ select() { return this; }, session() { return this; }, lean: async () => [{ _id: actor }, { _id: submitter }] }));
+  context.mock.method(Quotation.db, "transaction", async (callback) => callback({}));
+  context.mock.method(Quotation, "findOne", () => ({ session() { return this; }, lean: async () => ({ _id: id, createdBy: submitter, quotationId: "QT-1", approvalStatus: "Pending", __v: 0 }) }));
+  context.mock.method(Quotation, "findOneAndUpdate", async (filter, update) => { assert.equal(filter.approvalStatus, "Pending"); assert.equal(update.$set.rejectionReason, "Missing detail"); return { _id: id, ...update.$set }; });
+  res = response(); await controller.rejectQuotation({ user: { role: "Admin", id: actor }, params: { id: String(id) }, body: { expectedVersion: 0, reason: " Missing detail " } }, res);
+  assert.equal(res.code, 200); assert.equal(res.body.data.approvalStatus, "Rejected");
+});
+
+
+test("quotation approval emits an approval event within the transaction", async (context) => {
+  context.mock.method(require("../src/services/notificationEvents"), "ensureNotificationIndexes", async () => {});
+  const User = require("../src/models/User");
+  const notificationEvents = require("../src/services/notificationEvents");
+  const id = new mongoose.Types.ObjectId(); const actor = new mongoose.Types.ObjectId(); const submitter = new mongoose.Types.ObjectId(); const emitted = []; const executiveEvents = [];
+  context.mock.method(Quotation.db, "transaction", async (callback) => callback({}));
+  context.mock.method(Quotation, "findOne", () => ({ session() { return this; }, lean: async () => ({ _id: id, quotationId: "QT-1", createdBy: submitter, approvalStatus: "Pending", __v: 0 }) }));
+  context.mock.method(User, "findOne", () => ({ select() { return this; }, session() { return this; }, lean: async () => ({ _id: actor, name: "Admin" }) }));
+  context.mock.method(Quotation, "findOneAndUpdate", async () => ({ _id: id, approvalStatus: "Approved" }));
+  context.mock.method(notificationEvents, "notifyAdminsInTransaction", async (data) => emitted.push(...data));
+  context.mock.method(notificationEvents, "notifySalesExecutiveInTransaction", async (data, recipient) => executiveEvents.push({ data, recipient }));
+  const res = response(); await controller.approveQuotation({ user: { role: "Admin", id: actor }, params: { id: String(id) }, body: { expectedVersion: 0 } }, res);
+  assert.equal(res.code, 200); assert.equal(emitted[0].title, "Quotation Approved"); assert.equal(emitted[0].eventKey, `quotation-approved:${id}:0`); assert.equal(String(executiveEvents[0].recipient), String(submitter)); assert.equal(executiveEvents[0].data[0].eventKey, emitted[0].eventKey);
 });

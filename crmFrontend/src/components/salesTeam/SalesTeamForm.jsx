@@ -1,10 +1,15 @@
+import { useState } from "react";
+
 
 function SalesTeamForm({
   initialData,
   onSubmit,
   onCancel,
   saving = false,
+  teamLeaders = [],
+  canAssignTeamLeader = false,
 }) {
+  const [role, setRole] = useState(initialData?.role || "");
   const inputClass =
     "w-full px-3 py-2.5 text-sm text-[#252525] bg-white border border-[#E4E0D8] rounded-lg outline-none focus:border-[#B99550] transition-colors";
 
@@ -18,12 +23,13 @@ function SalesTeamForm({
     const userData = Object.fromEntries(formData.entries());
 
     Object.keys(userData).forEach((key) => {
-      if (userData[key].trim() === "") {
+      if (key !== "teamLeader" && userData[key].trim() === "") {
         delete userData[key];
       }
     });
 
     userData.isActive = userData.isActive === "true";
+    if (canAssignTeamLeader && role === "Sales Executive") userData.teamLeader = userData.teamLeader || null;
 
     onSubmit?.(userData);
   };
@@ -124,7 +130,8 @@ function SalesTeamForm({
               <label className={labelClass}>Role *</label>
               <select
                 name="role"
-                defaultValue={initialData?.role || ""}
+                value={role}
+                onChange={(event) => setRole(event.target.value)}
                 className={inputClass}
                 required
               >
@@ -134,6 +141,14 @@ function SalesTeamForm({
                 <option value="Sales Executive">Sales Executive</option>
               </select>
             </div>
+
+            {canAssignTeamLeader && role === "Sales Executive" && <div>
+              <label className={labelClass} htmlFor="team-leader">Team Leader</label>
+              <select id="team-leader" name="teamLeader" className={inputClass} defaultValue={initialData?.teamLeader?._id || initialData?.teamLeader || ""}>
+                <option value="">Unassigned</option>
+                {teamLeaders.map((leader) => <option key={leader._id} value={leader._id}>{leader.name}{!leader.isActive ? " (Inactive)" : ""}</option>)}
+              </select>
+            </div>}
 
             <div>
               <label className={labelClass}>Status</label>

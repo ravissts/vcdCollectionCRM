@@ -16,6 +16,7 @@ import { getLeadAssignees } from "../services/userService";
 
 import {
   getAllLeads,
+  getSingleLead,
   createLead,
   updateLead,
   updateLeadFromDrawer,
@@ -23,7 +24,7 @@ import {
   deleteLead as deleteLeadAPI,
 } from "../services/leadService";
 
-function Leads({ user }) {
+function Leads({ user, initialStatusFilter = "All", notificationRecord }) {
   const { t, i18n } = useTranslation();
   const isSalesExecutive = user?.role === "Sales Executive";
   const canBulkAssign = user?.role === "Admin";
@@ -51,7 +52,7 @@ function Leads({ user }) {
   // Search and Filter States
   const [searchTerm, setSearchTerm] = useState("");
   const [propertyFilter, setPropertyFilter] = useState("All");
-  const [statusFilter, setStatusFilter] = useState("All");
+  const [statusFilter, setStatusFilter] = useState(initialStatusFilter);
   const [priorityFilter, setPriorityFilter] = useState("All");
   const [projectFilter, setProjectFilter] = useState("All");
   const [sourceFilter, setSourceFilter] = useState("All");
@@ -65,6 +66,13 @@ function Leads({ user }) {
     { value: "50to100" },
     { value: "above100" },
   ];
+
+  useEffect(() => {
+    if (notificationRecord?.type !== "lead") return undefined;
+    let active = true;
+    getSingleLead(notificationRecord.id).then(({ data }) => { if (active) setViewLead(data); }).catch((err) => { if (active) setError({ message: err.message, fallback: "leads.errors.fetch" }); });
+    return () => { active = false; };
+  }, [notificationRecord]);
 
   // Fetch Leads
   const fetchLeads = async () => {
@@ -230,6 +238,7 @@ function Leads({ user }) {
           assignedIds.has(lead._id)
             ? {
                 ...lead,
+                leadStatus: String(lead.assignedSalesPerson?._id || lead.assignedSalesPerson || "") !== String(data.assignedSalesPerson._id) ? "Assigned" : lead.leadStatus,
                 assignedSalesPerson: data.assignedSalesPerson,
               }
             : lead
@@ -716,6 +725,7 @@ function Leads({ user }) {
         <LeadForm
           key={selectedLead?._id || "new-lead"}
           initialData={selectedLead}
+          user={user}
           onSubmit={handleSubmitLead}
           onCancel={() => {
             setShowForm(false);

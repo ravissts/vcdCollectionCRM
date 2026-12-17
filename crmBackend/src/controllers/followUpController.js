@@ -223,15 +223,15 @@ const getSingleFollowUp = async (req, res) => {
   }
 };
 
-// Create Follow-Up - Sales Executive Only
+// Admins and assigned Sales Executives can create follow-ups
 const createFollowUp = async (req, res) => {
   let session;
 
   try {
-    if (req.user.role !== "Sales Executive") {
+    if (!["Admin", "Sales Executive"].includes(req.user.role)) {
       return res.status(403).json({
         success: false,
-        message: "Only Sales Executive can create follow-ups",
+        message: "Only Admin or Sales Executive can create follow-ups",
       });
     }
 
@@ -303,7 +303,7 @@ const createFollowUp = async (req, res) => {
     await session.withTransaction(async () => {
       const assignedLead = await Lead.findOne({
         _id: leadId,
-        assignedSalesPerson: req.user.id,
+        ...(req.user.role === "Sales Executive" ? { assignedSalesPerson: req.user.id } : {}),
       })
         .select("_id")
         .session(session);
@@ -366,15 +366,15 @@ const createFollowUp = async (req, res) => {
   }
 };
 
-// Update / Reschedule Follow-Up - Sales Executive Only
+// Admins and eligible Sales Executives can update follow-ups
 const updateFollowUp = async (req, res) => {
   let session;
 
   try {
-    if (req.user.role !== "Sales Executive") {
+    if (!["Admin", "Sales Executive"].includes(req.user.role)) {
       return res.status(403).json({
         success: false,
-        message: "Only Sales Executive can update follow-ups",
+        message: "Only Admin or Sales Executive can update follow-ups",
       });
     }
 
@@ -504,7 +504,7 @@ const updateFollowUp = async (req, res) => {
     await session.withTransaction(async () => {
       const followUp = await FollowUp.findOne({
         _id: id,
-        createdBy: req.user.id,
+        ...(req.user.role === "Sales Executive" ? { createdBy: req.user.id } : {}),
       }).session(session);
 
       if (!followUp) {
@@ -517,7 +517,7 @@ const updateFollowUp = async (req, res) => {
 
       const assignedLead = await Lead.findOne({
         _id: followUp.leadId,
-        assignedSalesPerson: req.user.id,
+        ...(req.user.role === "Sales Executive" ? { assignedSalesPerson: req.user.id } : {}),
       })
         .select("_id")
         .session(session);

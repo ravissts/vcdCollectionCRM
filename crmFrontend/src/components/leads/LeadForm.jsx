@@ -1,4 +1,5 @@
 
+import LeadFollowUps from "./LeadFollowUps";
 import { leadValueLabel } from "./leadDisplay";
 import { projectTypes, propertyTypes } from "./leadRequirementFields";
 import leadStatuses from "./leadStatus";
@@ -6,6 +7,7 @@ import { useTranslation } from "react-i18next";
 
 function LeadForm({
   initialData,
+  user,
   onSubmit,
   onCancel,
   saving = false,
@@ -63,6 +65,7 @@ function LeadForm({
       : initialData?.assignedSalesPerson || "";
 
   return (
+    <>
     <form
       onSubmit={handleSubmit}
       className="bg-white border border-[#E4E0D8] rounded-xl overflow-hidden"
@@ -98,15 +101,23 @@ function LeadForm({
             </div>
 
             <div>
-              <label className={labelClass}>{t("leads.fields.mobileNumber")} *</label>
+              <label htmlFor="lead-mobile-number" className={labelClass}>{t("leads.fields.mobileNumber")} *</label>
               <input
+                id="lead-mobile-number"
                 name="mobileNumber"
                 type="tel"
+                inputMode="numeric"
+                pattern="[0-9]{10}"
+                maxLength={10}
                 defaultValue={initialData?.mobileNumber || ""}
                 placeholder={t("leadForm.placeholders.mobileNumber")}
+                aria-describedby="lead-mobile-help"
+                onInput={(event) => { event.currentTarget.value = event.currentTarget.value.replace(/[^0-9]/g, "").slice(0, 10); event.currentTarget.setCustomValidity(""); }}
+                onInvalid={(event) => event.currentTarget.setCustomValidity(t("leadForm.mobileValidation", { defaultValue: "Mobile number must contain exactly 10 digits" }))}
                 className={inputClass}
                 required
               />
+              <p id="lead-mobile-help" className="mt-1 text-xs text-[#858078]">{t("leadForm.mobileValidation", { defaultValue: "Mobile number must contain exactly 10 digits" })}</p>
             </div>
 
             <div>
@@ -332,7 +343,7 @@ function LeadForm({
 </div>
 
             {/* Lead Status Dropdown */}
-            <div>
+            {initialData && <div>
               <label htmlFor="lead-form-status" className={labelClass}>
                 {t("leads.fields.leadStatus")}
               </label>
@@ -349,7 +360,7 @@ function LeadForm({
                   </option>
                 ))}
               </select>
-            </div>
+            </div>}
 
             <div>
               <label className={labelClass}>{t("leads.fields.enquiryDate")}</label>
@@ -367,7 +378,7 @@ function LeadForm({
             <textarea
               name="remarks"
               rows="3"
-              defaultValue={initialData?.remarks || ""}
+              defaultValue=""
               placeholder={t("leadForm.placeholders.remarks")}
               className={`${inputClass} resize-y`}
             />
@@ -395,6 +406,8 @@ function LeadForm({
         </button>
       </div>
     </form>
+    {initialData && user?.role === "Admin" && <section className="mt-4 rounded-xl border border-[#E4E0D8] bg-white p-5" aria-label="Follow-ups"><LeadFollowUps lead={initialData} user={user} canManage /></section>}
+    </>
   );
 }
 
