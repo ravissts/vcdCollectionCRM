@@ -6,7 +6,17 @@ const notificationEvents = require("../services/notificationEvents");
 
 const supportedRoles = User.schema.path("role").enumValues;
 const normalizeMobile = (value) => value.trim().replace(/[\s().-]/g, "");
+const validEmail = (value) => /^[a-zA-Z0-9.!#$%&'*+/=?^_`{|}~-]+@[a-zA-Z0-9](?:[a-zA-Z0-9-]*[a-zA-Z0-9])?(?:\.[a-zA-Z0-9](?:[a-zA-Z0-9-]*[a-zA-Z0-9])?)+$/.test(value.trim()) && !value.trim().split("@")[0].includes("..");
+const validMobile = (value) => value === "" || /^\d{10}$/.test(value);
 const escapeRegex = (value) => value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+
+async function duplicateEmail(email, excludeId, session) {
+  const normalized = email.trim().toLowerCase();
+  await User.db.collection("user_contact_locks").updateOne(
+    { _id: `email:${normalized}` }, { $inc: { version: 1 } }, { upsert: true, session }
+  );
+  return Boolean(await User.exists({ email: { $regex: `^${escapeRegex(normalized)}$`, $options: "i" }, ...(excludeId ? { _id: { $ne: excludeId } } : {}) }).session(session));
+}
 
 async function duplicateMobile(mobile, excludeId, session) {
   if (!mobile) return false;
@@ -22,7 +32,7 @@ async function contactTransaction(operation) {
   for (let attempt = 0; ; attempt++) {
     try { return await User.db.transaction(operation); }
     catch (error) {
-      if (attempt >= 4 || error.code !== 11000 || !String(error.keyValue?._id || "").startsWith("mobile:")) throw error;
+      if (attempt >= 4 || error.code !== 11000 || !/^(mobile|email):/.test(String(error.keyValue?._id || ""))) throw error;
     }
   }
 }
@@ -79,16 +89,8 @@ const createUser = async (req, res) => {
       return res.status(400).json({ success: false, message: "Invalid email, mobile number or password" });
     }
 
-    const existingUser = await User.findOne({
-      email: email.trim().toLowerCase(),
-    });
-
-    if (existingUser) {
-      return res.status(409).json({
-        success: false,
-        message: "User with this email already exists",
-      });
-    }
+    if (!validEmail(email)) return res.status(400).json({ success: false, message: "Please enter a valid email address." });
+    if (mobile != null && !validMobile(mobile)) return res.status(400).json({ success: false, message: "Mobile number must contain exactly 10 digits." });
 
     await notificationEvents.ensureNotificationIndexes();
     const user = await contactTransaction(async (session) => {
@@ -97,7 +99,8 @@ const createUser = async (req, res) => {
 
       const teamError = await validateTeamLeader(req, role, teamLeader, undefined, session);
       if (teamError) return teamError;
-      const normalizedMobile = mobile ? normalizeMobile(mobile) : undefined;
+      if (await duplicateEmail(email, null, session)) return { status: 409, message: "Email already exists" };
+      const normalizedMobile = mobile || undefined;
       if (await duplicateMobile(normalizedMobile, null, session)) return { status: 409, message: "Mobile number already exists" };
       const [createdUser] = await User.create([{
         name,
@@ -191,6 +194,8 @@ const updateUser = async (req, res) => {
     if ((password != null && typeof password !== "string") || (updateData.mobile != null && typeof updateData.mobile !== "string") || (updateData.email != null && typeof updateData.email !== "string")) {
       return res.status(400).json({ success: false, message: "Invalid email, mobile number or password" });
     }
+    if (updateData.email != null && !validEmail(updateData.email)) return res.status(400).json({ success: false, message: "Please enter a valid email address." });
+    if (updateData.mobile != null && !validMobile(updateData.mobile)) return res.status(400).json({ success: false, message: "Mobile number must contain exactly 10 digits." });
     if (typeof password === "string" && password.trim() && password.length < 8) return res.status(400).json({ success: false, message: "Password must contain at least 8 characters" });
     if (typeof updateData.mobile === "string") updateData.mobile = normalizeMobile(updateData.mobile) || undefined;
     // The role reference is resolved from the role name supplied by Sales Team.
@@ -200,13 +205,10 @@ const updateUser = async (req, res) => {
     const saveUpdate = async (session = null) => {
       const user = await User.findById(req.params.id).session(session);
       if (!user) return { status: 404, message: "User not found" };
+      if (req.user.role !== "Admin" && user.role === "Admin") return { status: 403, message: "Only an Admin can modify an Admin account." };
 
       if (updateData.email) {
-        const existingUser = await User.findOne({
-          email: updateData.email.trim().toLowerCase(),
-          _id: { $ne: req.params.id },
-        }).session(session);
-        if (existingUser) return { status: 409, message: "Email already exists" };
+        if (await duplicateEmail(updateData.email, req.params.id, session)) return { status: 409, message: "Email already exists" };
       }
       if (updateData.mobile && await duplicateMobile(updateData.mobile, req.params.id, session)) {
         return { status: 409, message: "Mobile number already exists" };
@@ -236,7 +238,7 @@ const updateUser = async (req, res) => {
       return { user };
     };
 
-    const result = await (hasRole || updateData.mobile ? contactTransaction(saveUpdate) : saveUpdate());
+    const result = await (req.user.role !== "Admin" || hasRole || updateData.mobile || updateData.email ? contactTransaction(saveUpdate) : saveUpdate());
     if (!result.user) {
       return res.status(result.status).json({ success: false, message: result.message });
     }
@@ -293,13 +295,14 @@ const updateUserStatus = async (req, res) => {
       });
     }
 
-    const user = await User.findByIdAndUpdate(
-      req.params.id,
-      { isActive },
-      { new: true, runValidators: true }
-    ).select("-password");
+    const user = req.user.role === "Admin"
+      ? await User.findByIdAndUpdate(req.params.id, { isActive }, { new: true, runValidators: true }).select("-password")
+      : await User.findOneAndUpdate({ _id: req.params.id, role: { $ne: "Admin" } }, { isActive }, { new: true, runValidators: true }).select("-password");
 
     if (!user) {
+      if (req.user.role !== "Admin" && await User.exists({ _id: req.params.id, role: "Admin" })) {
+        return res.status(403).json({ success: false, message: "Only an Admin can modify an Admin account." });
+      }
       return res.status(404).json({
         success: false,
         message: "User not found",

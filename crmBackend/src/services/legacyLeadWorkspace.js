@@ -12,7 +12,7 @@ async function isolateLegacyLead(id, assignee) {
     await LeadWorkspaceArchive.create([{ leadId: lead._id, assignedSalesPerson: lead.assignedSalesPerson, assignmentWorkspace: null, snapshot: lead }], { session });
     await Lead.updateOne({ _id: lead._id, assignedSalesPerson: assignee, assignmentWorkspace: null }, {
       $set: { assignmentWorkspace: new mongoose.Types.ObjectId(), leadStatus: "Assigned" },
-      $unset: { remarks: 1, requirements: 1, requirementDescription: 1, expectedStartDate: 1, projectType: 1 },
+      $unset: { remarks: 1, requirements: 1, requirementDescription: 1, requirementDescriptionI18n: 1, expectedStartDate: 1, projectType: 1 },
     }, { session });
   });
 }

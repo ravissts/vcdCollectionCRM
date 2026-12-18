@@ -1,16 +1,9 @@
 
 import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { getAllLeads } from "../services/leadService";
+import { getDashboardLeads as getAllLeads } from "../services/viewService";
 import { countExecutiveLeads, executiveLeadPerformance } from "../components/dashboard/executiveLeadSummary";
-import { Cell, Pie, PieChart, ResponsiveContainer, Tooltip } from "recharts";
-
-const statusColors = [
-  { name: "Pending", color: "#B99550" },
-  { name: "Won", color: "#72906A" },
-  { name: "Lost", color: "#B7736B" },
-  { name: "Closed", color: "#7189A0" },
-];
+import MyLeadStatusOverview from "../components/dashboard/MyLeadStatusOverview";
 
 function SalesExecutiveDashboard({ user, onNavigate, onOpenLeads }) {
   const { t, i18n } = useTranslation();
@@ -22,7 +15,7 @@ function SalesExecutiveDashboard({ user, onNavigate, onOpenLeads }) {
     const fetchDashboardLeads = async () => {
       try {
         const response = await getAllLeads();
-        setLeads(response.data || []);
+        setLeads((response.data || []).filter((lead) => String(lead.assignedSalesPerson?._id ?? lead.assignedSalesPerson ?? "") === String(user?.id ?? "")));
       } catch {
         setError("dashboard.loadError");
       } finally {
@@ -36,16 +29,13 @@ function SalesExecutiveDashboard({ user, onNavigate, onOpenLeads }) {
   const counts = countExecutiveLeads(leads);
   const performance = executiveLeadPerformance(counts);
   const number = new Intl.NumberFormat(i18n.language);
-  const statusData = statusColors.map((status) => ({ ...status, value: counts[status.name] }));
-  const statusTotal = statusData.reduce((sum, status) => sum + status.value, 0);
-  const percentage = (value) => statusTotal ? `${(value / statusTotal * 100).toFixed(1)}%` : "0%";
   const cards = [
     { status: "All", title: "navigation.myLeads" },
     { status: "New", title: "dashboard.newLeads" },
-    { status: "Pending", title: "dashboard.pendingLeads", fallback: "Pending Leads" },
+    { status: "Pending", title: "dashboardUi.pendingLeads", fallback: "Pending Leads" },
     { status: "Won", title: "leads.won" },
     { status: "Lost", title: "leads.lost" },
-    { status: "Closed", title: "dashboard.closedLeads", fallback: "Closed Leads" },
+    { status: "Closed", title: "dashboardUi.closedLeads", fallback: "Closed Leads" },
   ];
 
   return (
@@ -77,45 +67,18 @@ function SalesExecutiveDashboard({ user, onNavigate, onOpenLeads }) {
         ))}
       </div>
 
-      <section className="rounded-lg border border-[#E4E0D8] bg-white p-5" aria-labelledby="my-lead-status-title">
-        <h2 id="my-lead-status-title" className="text-lg font-semibold text-[#252525]">My Lead Status Overview</h2>
-        <p className="mt-1 text-xs text-[#858078]">Percentages are shares of the four displayed statuses.</p>
-        {error ? <p role="alert" className="mt-4 text-sm text-red-700">Unable to load lead status overview.</p>
-          : loading ? <p role="status" className="mt-4 text-sm text-[#858078]">Loading lead status overview...</p>
-          : <div className="mt-4 grid items-center gap-4 md:grid-cols-2">
-            <div className="relative h-64 min-w-0">
-              {statusTotal > 0 ? <ResponsiveContainer width="100%" height="100%">
-                <PieChart>
-                  <Pie data={statusData} dataKey="value" nameKey="name" innerRadius="58%" outerRadius="82%" paddingAngle={2}>
-                    {statusData.map((status) => <Cell key={status.name} fill={status.color} />)}
-                  </Pie>
-                  <Tooltip formatter={(value) => `${number.format(value)} (${percentage(value)})`} />
-                </PieChart>
-              </ResponsiveContainer> : <p role="status" className="absolute bottom-1 inset-x-0 text-center text-sm text-[#858078]">No matching statuses to display.</p>}
-              <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center text-center">
-                <span className="text-2xl font-semibold text-[#252525]">{number.format(counts.All)}</span>
-                <span className="text-xs text-[#858078]">Total My Leads</span>
-              </div>
-            </div>
-            <ul aria-label="My lead status overview legend" className="space-y-2">
-              {statusData.map((status) => <li key={status.name} className="flex items-center justify-between gap-3 text-sm text-[#555149]">
-                <span className="flex items-center gap-2"><span aria-hidden="true" className="size-3 rounded-full" style={{ backgroundColor: status.color }} />{status.name}</span>
-                <span className="font-medium tabular-nums">{number.format(status.value)} ({percentage(status.value)})</span>
-              </li>)}
-            </ul>
-          </div>}
-      </section>
+      <MyLeadStatusOverview leads={leads} loading={loading} error={error} />
 
       <section className="rounded-lg border border-[#E4E0D8] bg-white p-5" aria-labelledby="my-lead-performance-title">
-        <h2 id="my-lead-performance-title" className="text-lg font-semibold text-[#252525]">My Lead Performance</h2>
-        {error ? <p role="alert" className="mt-3 text-sm text-red-700">Unable to load lead performance.</p>
-          : loading ? <p role="status" className="mt-3 text-sm text-[#858078]">Loading lead performance...</p>
+        <h2 id="my-lead-performance-title" className="text-lg font-semibold text-[#252525]">{t("dashboardUi.myPerformance")}</h2>
+        {error ? <p role="alert" className="mt-3 text-sm text-red-700">{t("dashboardUi.performanceError")}</p>
+          : loading ? <p role="status" className="mt-3 text-sm text-[#858078]">{t("dashboardUi.performanceLoading")}</p>
           : <div className="mt-3 max-w-3xl">
             <div className="mb-2 flex items-center justify-between gap-3 text-sm text-[#555149]">
-              <span>{number.format(counts.Won)} / {number.format(counts.All)} Won Leads / Total Leads</span>
+              <span>{number.format(counts.Won)} / {number.format(counts.All)} {t("dashboardUi.wonTotal")}</span>
               <span className="font-semibold tabular-nums text-[#252525]">{performance.toFixed(1)}%</span>
             </div>
-            <div className="h-2 overflow-hidden rounded-full bg-[#EDEAE4]" role="progressbar" aria-label="My lead performance" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Number(performance.toFixed(1))} aria-valuetext={`${number.format(counts.Won)} won out of ${number.format(counts.All)} assigned leads, ${performance.toFixed(1)}%`}>
+            <div className="h-2 overflow-hidden rounded-full bg-[#EDEAE4]" role="progressbar" aria-label={t("dashboardUi.myPerformance")} aria-valuemin={0} aria-valuemax={100} aria-valuenow={Number(performance.toFixed(1))} aria-valuetext={t("dashboardUi.wonAssigned", { won: number.format(counts.Won), total: number.format(counts.All), percentage: performance.toFixed(1) })}>
               <div className="h-full rounded-full bg-[#72906A]" style={{ width: `${performance}%` }} />
             </div>
           </div>}

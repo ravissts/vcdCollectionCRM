@@ -1,5 +1,8 @@
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
+import { useTranslation } from "react-i18next";
+import { followUpMessage, followUpStatus, followUpType } from "../components/followups/followUpUi";
+import { localizeMaterialValidity } from "../components/materials/materialUi";
 
 import PageHeader from "../layouts/PageHeader";
 import FollowUpForm from "../components/followups/FollowUpForm";
@@ -22,8 +25,15 @@ import {
   CalendarClock,
 } from "lucide-react";
 
-function FollowUps({ user, notificationRecord }) {
-  const isSalesExecutive = user?.role === "Sales Executive";
+function FollowUps({ user, notificationRecord, access }) {
+  const { t } = useTranslation();
+  const rescheduleForm = useRef(null);
+  useEffect(() => {
+    for (const field of Array.from(rescheduleForm.current?.elements || [])) if (field.validity?.customError) localizeMaterialValidity(field, t);
+  }, [t]);
+  const canView = access?.view === true;
+  const canCreate = access?.create === true;
+  const canUpdate = access?.update === true;
 
   const [followUps, setFollowUps] = useState([]);
   const [leads, setLeads] = useState([]);
@@ -50,7 +60,7 @@ function FollowUps({ user, notificationRecord }) {
       setLoading(true);
       setError("");
 
-      const followUpResponse = await getAllFollowUps();
+      const followUpResponse = canView ? await getAllFollowUps() : { success: true, data: [] };
 
       if (followUpResponse?.success) {
         setFollowUps(followUpResponse.data || []);
@@ -61,7 +71,7 @@ function FollowUps({ user, notificationRecord }) {
         );
       }
 
-      if (isSalesExecutive) {
+      if (canCreate) {
         const leadResponse = await getAllLeads();
 
         if (leadResponse?.success) {
@@ -82,14 +92,14 @@ function FollowUps({ user, notificationRecord }) {
 
   useEffect(() => {
     fetchData();
-  }, [user?.role]);
+  }, [user?.role, canView, canCreate]);
 
   useEffect(() => {
-    if (notificationRecord?.type !== "followUp") return undefined;
+    if (notificationRecord?.type !== "followUp" || !canView || !canUpdate) return undefined;
     let active = true;
     getSingleFollowUp(notificationRecord.id).then(({ data }) => { if (active) { setEditingFollowUp(data); setShowForm(true); } }).catch((err) => { if (active) setError(err.message || "Unable to load follow-up."); });
     return () => { active = false; };
-  }, [notificationRecord]);
+  }, [notificationRecord, canView, canUpdate]);
 
   // Format date for date input without timezone shifting
   const formatDateForInput = (date) => {
@@ -108,6 +118,7 @@ function FollowUps({ user, notificationRecord }) {
 
   // Open Add Follow-Up form
   const handleAddFollowUp = () => {
+    if (!canCreate) return;
     setEditingFollowUp(null);
     setReschedulingFollowUp(null);
     setRescheduleDate("");
@@ -118,6 +129,7 @@ function FollowUps({ user, notificationRecord }) {
 
   // Open Edit Follow-Up form
   const handleEditFollowUp = (followUp) => {
+    if (!canUpdate) return;
     setReschedulingFollowUp(null);
     setRescheduleDate("");
     setRescheduleTime("");
@@ -128,6 +140,7 @@ function FollowUps({ user, notificationRecord }) {
 
   // Open Reschedule form
   const handleRescheduleFollowUp = (followUp) => {
+    if (!canUpdate || (followUp.followUpType === "Site Visit" && !access?.scheduleSiteVisit)) return;
     setShowForm(false);
     setEditingFollowUp(null);
     setReschedulingFollowUp(followUp);
@@ -148,7 +161,7 @@ function FollowUps({ user, notificationRecord }) {
   const handleSubmitReschedule = async (e) => {
     e.preventDefault();
 
-    if (!reschedulingFollowUp?._id) return;
+    if (!canUpdate || !reschedulingFollowUp?._id || (reschedulingFollowUp.followUpType === "Site Visit" && !access?.scheduleSiteVisit)) return;
 
     if (!rescheduleDate || !rescheduleTime) {
       setError("Please select a new date and time.");
@@ -190,6 +203,7 @@ function FollowUps({ user, notificationRecord }) {
 
   // Create Follow-Up
   const handleCreateFollowUp = async (formData) => {
+    if (!canCreate) return;
     try {
       setSaving(true);
       setError("");
@@ -213,7 +227,7 @@ function FollowUps({ user, notificationRecord }) {
 
   // Update Follow-Up
   const handleUpdateFollowUp = async (formData) => {
-    if (!editingFollowUp?._id) return;
+    if (!canUpdate || !editingFollowUp?._id) return;
 
     try {
       setSaving(true);
@@ -327,9 +341,9 @@ function FollowUps({ user, notificationRecord }) {
       {/* Page Header */}
       {!showForm && !reschedulingFollowUp && (
         <PageHeader
-          title="Follow-Up Management"
-          description="Manage and track customer follow-ups."
-          buttonText={isSalesExecutive ? "Add Follow-Up" : undefined}
+          title={t("followUpUi.title")}
+          description={t("followUpUi.description")}
+          buttonText={canCreate ? t("followUpUi.add") : undefined}
           onButtonClick={handleAddFollowUp}
         />
       )}
@@ -337,12 +351,12 @@ function FollowUps({ user, notificationRecord }) {
       {/* Error Message */}
       {error && (
         <div className="bg-red-50 border border-red-200 text-red-700 rounded-lg px-4 py-3 text-sm">
-          {error}
+          {followUpMessage(t, error)}
         </div>
       )}
 
       {/* Reschedule Form */}
-      {reschedulingFollowUp ? (
+      {reschedulingFollowUp && canUpdate ? (
         <div className="bg-white border border-[#E4E0D8] rounded-xl overflow-hidden">
 
           <div className="px-6 py-5 border-b border-[#E4E0D8]">
@@ -350,7 +364,7 @@ function FollowUps({ user, notificationRecord }) {
               <CalendarClock size={19} className="text-[#A1844B]" />
 
               <h2 className="text-lg font-semibold text-[#252525]">
-                Reschedule Follow-Up
+                {t("followUpUi.rescheduleTitle")}
               </h2>
             </div>
 
@@ -360,12 +374,12 @@ function FollowUps({ user, notificationRecord }) {
             </p>
           </div>
 
-          <form onSubmit={handleSubmitReschedule}>
+          <form ref={rescheduleForm} onSubmit={handleSubmitReschedule} onInvalid={(event) => localizeMaterialValidity(event.target, t)} onInput={(event) => event.target.setCustomValidity?.("")}>
             <div className="p-6 grid grid-cols-1 sm:grid-cols-2 gap-5">
 
               <div>
                 <label className="block text-sm font-medium text-[#555149] mb-2">
-                  New Follow-Up Date
+                  {t("followUpUi.newDate")}
                 </label>
 
                 <input
@@ -379,7 +393,7 @@ function FollowUps({ user, notificationRecord }) {
 
               <div>
                 <label className="block text-sm font-medium text-[#555149] mb-2">
-                  New Follow-Up Time
+                  {t("followUpUi.newTime")}
                 </label>
 
                 <input
@@ -393,11 +407,11 @@ function FollowUps({ user, notificationRecord }) {
 
               <div className="sm:col-span-2">
                 <p className="text-xs text-[#858078]">
-                  Current Status: {reschedulingFollowUp.status}
+                  {t("followUpUi.currentStatus")}: {followUpStatus(t, reschedulingFollowUp.status)}
                 </p>
 
                 <p className="text-xs text-[#858078] mt-1">
-                  New status will automatically become Rescheduled.
+                  {t("followUpUi.rescheduleHint")}
                 </p>
               </div>
 
@@ -411,7 +425,7 @@ function FollowUps({ user, notificationRecord }) {
                 disabled={saving}
                 className="px-4 py-2 text-sm font-medium text-[#555149] border border-[#E4E0D8] rounded-lg hover:bg-white disabled:opacity-60"
               >
-                Cancel
+                {t("common.cancel")}
               </button>
 
               <button
@@ -419,17 +433,18 @@ function FollowUps({ user, notificationRecord }) {
                 disabled={saving}
                 className="px-4 py-2 text-sm font-medium text-white bg-[#252525] rounded-lg hover:bg-[#3A3A3A] disabled:opacity-60"
               >
-                {saving ? "Rescheduling..." : "Confirm Reschedule"}
+                {t(saving ? "followUpUi.rescheduling" : "followUpUi.confirmReschedule")}
               </button>
 
             </div>
           </form>
         </div>
 
-      ) : showForm ? (
+      ) : showForm && (editingFollowUp ? canUpdate : canCreate) ? (
 
         /* Add / Edit Follow-Up Form */
         <FollowUpForm
+          canScheduleSiteVisit={access?.scheduleSiteVisit === true}
           key={editingFollowUp?._id || "new-follow-up"}
           leads={leads}
           followUp={editingFollowUp}
@@ -444,7 +459,7 @@ function FollowUps({ user, notificationRecord }) {
 
       ) : (
 
-        <>
+        canView ? <>
           {/* Summary Cards */}
           <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
             {summaryCards.map((item) => {
@@ -457,7 +472,7 @@ function FollowUps({ user, notificationRecord }) {
                 >
                   <div className="flex items-center justify-between">
                     <p className="text-xs text-[#858078]">
-                      {item.label}
+                      {item.label === "Total Follow-Ups" ? t("followUpUi.total") : followUpStatus(t, item.label)}
                     </p>
 
                     <Icon size={16} className="text-[#A1844B]" />
@@ -482,13 +497,13 @@ function FollowUps({ user, notificationRecord }) {
                   onClick={() => setStatusFilter(status)}
                   className={filterButtonClass(statusFilter === status)}
                 >
-                  {status === "All" ? "All Follow-Ups" : status}
+                  {status === "All" ? t("followUpUi.all") : followUpStatus(t, status)}
                 </button>
               ))}
 
               <div className="ml-auto flex items-center gap-2">
                 <span className="text-xs text-[#858078]">
-                  {filteredFollowUps.length} of {followUps.length}
+                  {t("leads.visibleCount", { shown: filteredFollowUps.length, total: followUps.length })}
                 </span>
 
                 {(searchTerm ||
@@ -499,7 +514,7 @@ function FollowUps({ user, notificationRecord }) {
                     onClick={handleClearFilters}
                     className="text-xs font-medium text-[#A1844B]"
                   >
-                    Clear
+                    {t("common.clear")}
                   </button>
                 )}
               </div>
@@ -510,7 +525,7 @@ function FollowUps({ user, notificationRecord }) {
                 type="text"
                 value={searchTerm}
                 onChange={(e) => setSearchTerm(e.target.value)}
-                placeholder="Search lead, customer, mobile..."
+                placeholder={t("leads.filters.search")}
                 className="h-8 w-full sm:w-60 rounded-md border border-[#E4E0D8] bg-white px-3 text-xs outline-none focus:border-[#B99550]"
               />
 
@@ -519,12 +534,8 @@ function FollowUps({ user, notificationRecord }) {
                 onChange={(e) => setTypeFilter(e.target.value)}
                 className={selectClass}
               >
-                <option value="All">All Types</option>
-                <option value="Call">Call</option>
-                <option value="WhatsApp">WhatsApp</option>
-                <option value="Email">Email</option>
-                <option value="Meeting">Meeting</option>
-                <option value="Site Visit">Site Visit</option>
+                <option value="All">{t("followUpUi.allTypes")}</option>
+                {["Call", "WhatsApp", "Email", "Meeting", "Site Visit"].map((type) => <option key={type} value={type}>{followUpType(t, type)}</option>)}
               </select>
             </div>
           </div>
@@ -537,32 +548,32 @@ function FollowUps({ user, notificationRecord }) {
                 <thead className="bg-[#F8F7F3] border-b border-[#E4E0D8]">
                   <tr className="text-xs text-[#77736D]">
                     <th className="px-4 py-3 font-medium">
-                      Lead / Customer
+                      {t("followUpUi.leadCustomer")}
                     </th>
 
                     <th className="px-4 py-3 font-medium">
-                      Date & Time
+                      {t("followUpUi.dateTime")}
                     </th>
 
                     <th className="px-4 py-3 font-medium">
-                      Type
+                      {t("followUpUi.type")}
                     </th>
 
                     <th className="px-4 py-3 font-medium">
-                      Discussion Notes
+                      {t("followUpUi.notes")}
                     </th>
 
                     <th className="px-4 py-3 font-medium">
-                      Next Follow-Up
+                      {t("followUpUi.next")}
                     </th>
 
                     <th className="px-4 py-3 font-medium">
-                      Status
+                      {t("followUpUi.status")}
                     </th>
 
-                    {isSalesExecutive && (
+                    {canUpdate && (
                       <th className="px-4 py-3 font-medium">
-                        Action
+                        {t("common.actions")}
                       </th>
                     )}
                   </tr>
@@ -572,19 +583,19 @@ function FollowUps({ user, notificationRecord }) {
                   {loading ? (
                     <tr>
                       <td
-                        colSpan={isSalesExecutive ? 7 : 6}
+                        colSpan={canUpdate ? 7 : 6}
                         className="px-4 py-12 text-center text-sm text-[#858078]"
                       >
-                        Loading follow-ups...
+                        {t("followUpUi.loading")}
                       </td>
                     </tr>
                   ) : filteredFollowUps.length === 0 ? (
                     <tr>
                       <td
-                        colSpan={isSalesExecutive ? 7 : 6}
+                        colSpan={canUpdate ? 7 : 6}
                         className="px-4 py-12 text-center text-sm text-[#858078]"
                       >
-                        No follow-ups available.
+                        {t("followUpUi.empty")}
                       </td>
                     </tr>
                   ) : (
@@ -609,7 +620,7 @@ function FollowUps({ user, notificationRecord }) {
                         </td>
 
                         <td className="px-4 py-3">
-                          {item.followUpType}
+                          {followUpType(t, item.followUpType)}
                         </td>
 
                         <td className="px-4 py-3 max-w-xs truncate">
@@ -621,12 +632,12 @@ function FollowUps({ user, notificationRecord }) {
                         </td>
 
                         <td className="px-4 py-3">
-                          {item.status}
+                          {followUpStatus(t, item.status)}
                         </td>
 
-                        {isSalesExecutive && (
+                        {canUpdate && (
                           <td className="px-4 py-3">
-                            <div className="flex items-center gap-2">
+                            {(user.role === "Admin" || String(item.createdBy?._id || item.createdBy) === String(user.id || user._id)) && <div className="flex items-center gap-2">
 
                               <button
                                 type="button"
@@ -634,19 +645,19 @@ function FollowUps({ user, notificationRecord }) {
                                 className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md border border-[#E4E0D8] text-[#80683D] hover:bg-[#F8F7F3] transition-colors"
                               >
                                 <Pencil size={13} />
-                                Edit
+                                {t("common.edit")}
                               </button>
 
-                              <button
+                              {(item.followUpType !== "Site Visit" || access?.scheduleSiteVisit) && <button
                                 type="button"
                                 onClick={() => handleRescheduleFollowUp(item)}
                                 className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md border border-[#E4E0D8] text-[#555149] hover:bg-[#F8F7F3] transition-colors"
                               >
                                 <CalendarClock size={13} />
-                                Reschedule
-                              </button>
+                                {t("followUpUi.reschedule")}
+                              </button>}
 
-                            </div>
+                            </div>}
                           </td>
                         )}
                       </tr>
@@ -657,7 +668,7 @@ function FollowUps({ user, notificationRecord }) {
               </table>
             </div>
           </div>
-        </>
+        </> : null
       )}
     </div>
   );

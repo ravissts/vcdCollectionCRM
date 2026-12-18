@@ -11,12 +11,19 @@ import LeadView from "../components/leads/LeadView";
 import DeleteLeadModal from "../components/leads/DeleteLeadModal";
 import BulkAssignLeadsModal from "../components/leads/BulkAssignLeadsModal";
 import leadStatuses from "../components/leads/leadStatus";
+import { isTeamMemberNewStatus } from "../components/leads/leadStatusRules";
 import { propertyTypes } from "../components/leads/leadRequirementFields";
 
 import { getLeadAssignees } from "../services/userService";
+import { mayChangeAssignment } from "../components/leads/assignmentPermissions";
+import { hasLeadVisibility } from "../components/leads/leadVisibility";
 
 import {
   getAllLeads,
+  getAssignmentPermissions,
+  getLeadVisibility,
+  getLeadManagementPermissions,
+  getLeadCreatePermission,
   getSingleLead,
   createLead,
   updateLead,
@@ -28,10 +35,17 @@ import {
 function Leads({ user, initialStatusFilter = "All", notificationRecord }) {
   const { t, i18n } = useTranslation();
   const isSalesExecutive = user?.role === "Sales Executive";
-  const canBulkAssign = user?.role === "Admin";
+  const isTeamMember = isSalesExecutive || user?.role === "Team Leader";
+  const [assignmentAccess, setAssignmentAccess] = useState({ assign: false, reassign: false, bulkAssign: false });
+  const canBulkAssign = assignmentAccess.bulkAssign && (assignmentAccess.assign || assignmentAccess.reassign);
   const number = new Intl.NumberFormat(leadLocale(i18n));
-  const canManageLeads = user?.role === "Admin";
+  const [managementAccess, setManagementAccess] = useState({});
+  const ownsLead = (lead) => managementAccess.role === "Admin" || (Boolean(user?.id) && String(lead?.assignedSalesPerson?._id ?? lead?.assignedSalesPerson ?? "") === String(user.id));
+  const canEditLead = (lead) => Boolean(lead && managementAccess.update && ownsLead(lead));
+  const canDeleteLead = (lead) => Boolean(lead && managementAccess.delete && ownsLead(lead));
 
+  const [canCreateLead, setCanCreateLead] = useState(false);
+  const [visibility, setVisibility] = useState(null);
   const [leads, setLeads] = useState([]);
   const [showForm, setShowForm] = useState(false);
   const [selectedLead, setSelectedLead] = useState(null);
@@ -43,6 +57,8 @@ function Leads({ user, initialStatusFilter = "All", notificationRecord }) {
 
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
+  const [creationError, setCreationError] = useState(null);
+  const [creationSuccess, setCreationSuccess] = useState(false);
   const [error, setError] = useState("");
 
   // Assignee dropdown states
@@ -75,6 +91,37 @@ function Leads({ user, initialStatusFilter = "All", notificationRecord }) {
     return () => { active = false; };
   }, [notificationRecord]);
 
+  useEffect(() => {
+    let active = true;
+    const refreshPermission = () => getLeadCreatePermission().then(({ data }) => {
+      if (active) {
+        setCanCreateLead(data?.create === true);
+      }
+    }).catch(() => { if (active) setCanCreateLead(false); });
+    setCanCreateLead(false);
+    refreshPermission();
+    window.addEventListener("focus", refreshPermission);
+    return () => { active = false; window.removeEventListener("focus", refreshPermission); };
+  }, [user?.id, user?._id]);
+
+  useEffect(() => {
+    let active = true;
+    const refresh = () => getAssignmentPermissions().then(({ data }) => {
+      if (active) setAssignmentAccess({ assign: data?.assign === true, reassign: data?.reassign === true, bulkAssign: data?.bulkAssign === true });
+    }).catch(() => { if (active) setAssignmentAccess({ assign: false, reassign: false, bulkAssign: false }); });
+    refresh(); window.addEventListener("focus", refresh);
+    return () => { active = false; window.removeEventListener("focus", refresh); };
+  }, [user?.id]);
+
+  useEffect(() => {
+    let active = true;
+    const refresh = () => getLeadManagementPermissions().then(({ data }) => {
+      if (active) setManagementAccess(data || {});
+    }).catch(() => { if (active) setManagementAccess({}); });
+    refresh(); window.addEventListener("focus", refresh);
+    return () => { active = false; window.removeEventListener("focus", refresh); };
+  }, [user?.id]);
+
   // Fetch Leads
   const fetchLeads = async () => {
     try {
@@ -82,8 +129,11 @@ function Leads({ user, initialStatusFilter = "All", notificationRecord }) {
       setLoading(true);
 
       const response = await getAllLeads();
-      setLeads(response.data || []);
+      const visibleLeads = response.data || [];
+      setLeads(visibleLeads);
+      setViewLead((current) => current && visibleLeads.some((lead) => String(lead._id) === String(current._id)) ? current : null);
     } catch (error) {
+      setLeads([]); setViewLead(null);
       setError({ message: error.message, fallback: "leads.errors.fetch" });
     } finally {
       setLoading(false);
@@ -91,12 +141,28 @@ function Leads({ user, initialStatusFilter = "All", notificationRecord }) {
   };
 
   useEffect(() => {
-    fetchLeads();
-  }, []);
+    let active = true;
+    const refresh = async () => {
+      try {
+        const { data } = await getLeadVisibility();
+        if (!active) return;
+        const allowed = hasLeadVisibility(data);
+        setVisibility(allowed);
+        if (allowed) await fetchLeads();
+        else { setLeads([]); setViewLead(null); setLoading(false); }
+      } catch {
+        if (active) { setVisibility(false); setLeads([]); setViewLead(null); setLoading(false); setError({ message: "Unable to verify lead visibility.", fallback: "leads.errors.fetch" }); }
+      }
+    };
+    refresh(); window.addEventListener("focus", refresh);
+    return () => { active = false; window.removeEventListener("focus", refresh); };
+  }, [user?.id]);
+
+  const selectedUserAssignmentAllowed = () => selectedLead ? mayChangeAssignment(assignmentAccess, selectedLead.assignedSalesPerson) : assignmentAccess.assign;
 
   // Fetch eligible active users for Assigned To dropdown
   useEffect(() => {
-    if (!showForm || !canManageLeads) return;
+    if (!showForm || !(selectedUserAssignmentAllowed())) return;
 
     let isMounted = true;
 
@@ -112,9 +178,7 @@ function Leads({ user, initialStatusFilter = "All", notificationRecord }) {
         }
       } catch (error) {
         if (isMounted) {
-          setAssigneeError(
-            error.message || "Unable to load assignees"
-          );
+          setAssigneeError({ message: error.message, fallback: "leads.errors.assignees" });
         }
       } finally {
         if (isMounted) {
@@ -128,7 +192,7 @@ function Leads({ user, initialStatusFilter = "All", notificationRecord }) {
     return () => {
       isMounted = false;
     };
-  }, [showForm, canManageLeads]);
+  }, [showForm, selectedLead, assignmentAccess]);
 
   // Unique Dynamic Filter Options
   const getUniqueOptions = (field) => {
@@ -157,7 +221,8 @@ function Leads({ user, initialStatusFilter = "All", notificationRecord }) {
 
     const matchesStatus =
       statusFilter === "All" ||
-      lead.leadStatus === statusFilter;
+      lead.leadStatus === statusFilter ||
+      (isTeamMember && statusFilter === "New" && isTeamMemberNewStatus(lead.leadStatus));
 
     const matchesPriority =
       priorityFilter === "All" ||
@@ -202,7 +267,7 @@ function Leads({ user, initialStatusFilter = "All", notificationRecord }) {
   });
 
   const visibleSelectedIds = filteredLeads
-    .filter((lead) => selectedIds.has(lead._id))
+    .filter((lead) => selectedIds.has(lead._id) && mayChangeAssignment(assignmentAccess, lead.assignedSalesPerson))
     .map((lead) => lead._id);
 
   const changeSelection = (ids, checked) => {
@@ -214,7 +279,7 @@ function Leads({ user, initialStatusFilter = "All", notificationRecord }) {
       const next = new Set(current);
 
       for (const id of ids) {
-        if (checked) next.add(id);
+        if (checked && filteredLeads.some((lead) => lead._id === id && mayChangeAssignment(assignmentAccess, lead.assignedSalesPerson))) next.add(id);
         else next.delete(id);
       }
 
@@ -235,7 +300,7 @@ function Leads({ user, initialStatusFilter = "All", notificationRecord }) {
       const assignedIds = new Set(bulkAssignmentIds);
 
       setLeads((current) =>
-        current.map((lead) =>
+        current.filter((lead) => user?.role === "Admin" || !assignedIds.has(lead._id) || String(data.assignedSalesPerson._id) === String(user?.id)).map((lead) =>
           assignedIds.has(lead._id)
             ? {
                 ...lead,
@@ -275,7 +340,7 @@ function Leads({ user, initialStatusFilter = "All", notificationRecord }) {
   ).length;
 
   const newLeads = leads.filter(
-    (lead) => lead.leadStatus === "New"
+    (lead) => isTeamMember ? isTeamMemberNewStatus(lead.leadStatus) : lead.leadStatus === "New"
   ).length;
 
   const wonLeads = leads.filter(
@@ -306,24 +371,26 @@ function Leads({ user, initialStatusFilter = "All", notificationRecord }) {
     setBudgetFilter("All");
   };
 
-  // Add Lead - Admin Only
+  // Add Lead
   const handleAddLead = () => {
-    if (!canManageLeads) return;
+    if (!canCreateLead) return;
 
     setSelectedLead(null);
     setShowForm(true);
     setError("");
+    setCreationError(null);
+    setCreationSuccess(false);
     setAssigneeError("");
   };
 
   // Create or Update Lead Form
   const handleSubmitLead = async (formData) => {
-    if (!canManageLeads) return;
+    if (selectedLead ? !canEditLead(selectedLead) : !canCreateLead) return;
 
     if (!selectedLead) {
       const duplicateMessage = duplicateLeadMessage(leads, formData);
       if (duplicateMessage) {
-        setError({ message: duplicateMessage, fallback: "leads.errors.save" });
+        setCreationError({ message: duplicateMessage, fallback: "leads.errors.save" });
         return;
       }
     }
@@ -331,6 +398,7 @@ function Leads({ user, initialStatusFilter = "All", notificationRecord }) {
     try {
       setSaving(true);
       setError("");
+      setCreationError(null);
 
       if (selectedLead) {
         await updateLead(selectedLead._id, formData);
@@ -342,8 +410,10 @@ function Leads({ user, initialStatusFilter = "All", notificationRecord }) {
 
       setShowForm(false);
       setSelectedLead(null);
+      if (!selectedLead) setCreationSuccess(true);
     } catch (error) {
-      setError({ message: error.message, fallback: "leads.errors.save" });
+      if (selectedLead) setError({ message: error.message, fallback: "leads.errors.save" });
+      else setCreationError({ message: error.message, fallback: "leads.errors.save" });
     } finally {
       setSaving(false);
     }
@@ -354,12 +424,7 @@ function Leads({ user, initialStatusFilter = "All", notificationRecord }) {
   const handleEditLead = (lead) => {
     setError("");
 
-    if (isSalesExecutive) {
-      setViewLead(lead);
-      return;
-    }
-
-    if (!canManageLeads) return;
+    if (!canEditLead(lead)) return;
 
     setViewLead(null);
     setSelectedLead(lead);
@@ -368,7 +433,7 @@ function Leads({ user, initialStatusFilter = "All", notificationRecord }) {
 
   // Delete Lead - Admin Only
   const handleDeleteLead = async () => {
-    if (!canManageLeads || !deleteLead) return;
+    if (!canDeleteLead(deleteLead)) return;
 
     try {
       setError("");
@@ -397,7 +462,7 @@ function Leads({ user, initialStatusFilter = "All", notificationRecord }) {
     try {
       const { data } = await saveLead(id, changes);
 
-      if (isSalesExecutive && changes.assignedSalesPerson && changes.assignedSalesPerson !== user.id) {
+      if (user?.role !== "Admin" && changes.assignedSalesPerson && String(changes.assignedSalesPerson) !== String(user.id)) {
         setLeads((current) => current.filter((lead) => lead._id !== id));
         setViewLead((current) => current?._id === id ? null : current);
         return data;
@@ -435,7 +500,7 @@ function Leads({ user, initialStatusFilter = "All", notificationRecord }) {
       {!showForm && (
         <LeadsHeader
           onAddLead={handleAddLead}
-          isSalesExecutive={isSalesExecutive}
+          canCreateLead={canCreateLead}
         />
       )}
 
@@ -444,8 +509,11 @@ function Leads({ user, initialStatusFilter = "All", notificationRecord }) {
           {leadErrorLabel(t, error)}
         </div>
       )}
+      {creationSuccess && !showForm && <div role="status" className="flex items-center justify-between gap-3 rounded-lg border border-green-200 bg-green-50 px-4 py-3 text-sm text-green-800"><span>{t("leadForm.creationSuccess", { defaultValue: "Lead created successfully." })}</span><button type="button" aria-label={t("common.close", { defaultValue: "Close" })} onClick={() => setCreationSuccess(false)}>×</button></div>}
 
-      {!showForm && (
+      {!showForm && visibility === false && <p role="status" className="rounded-lg border border-[#E4E0D8] bg-white p-4 text-sm text-[#555149]">{t("leads.visibilityDenied", { defaultValue: "Your role does not have permission to view leads." })}</p>}
+      {!showForm && visibility === null && <p role="status" className="text-sm text-[#858078]">{t("leads.loading")}</p>}
+      {!showForm && visibility === true && (
         <>
           {/* Summary Cards */}
           {isSalesExecutive ? (
@@ -632,7 +700,7 @@ function Leads({ user, initialStatusFilter = "All", notificationRecord }) {
                 <option value="All">{t("leads.filters.projects")}</option>
                 {getUniqueOptions("projectType").map((type) => (
                   <option key={type} value={type}>
-                    {type}
+                    {leadValueLabel(t, "projectType", type)}
                   </option>
                 ))}
               </select>
@@ -671,7 +739,7 @@ function Leads({ user, initialStatusFilter = "All", notificationRecord }) {
                 <option value="All">{t("leads.filters.sources")}</option>
                 {getUniqueOptions("leadSource").map((source) => (
                   <option key={source} value={source}>
-                    {source}
+                    {t(`leadForm.sources.${source}`, { defaultValue: source })}
                   </option>
                 ))}
               </select>
@@ -712,15 +780,19 @@ function Leads({ user, initialStatusFilter = "All", notificationRecord }) {
             <LeadsTable
               leads={filteredLeads}
               onView={handleViewLead}
-              onEdit={canManageLeads || isSalesExecutive ? handleEditLead : undefined}
-              onDelete={canManageLeads ? setDeleteLead : undefined}
+              onEdit={handleEditLead}
+              onDelete={setDeleteLead}
+              canEditLead={canEditLead}
+              canDeleteLead={canDeleteLead}
               isSalesExecutive={isSalesExecutive}
+              isTeamMember={isTeamMember}
               selection={
                 canBulkAssign
                   ? {
                       ids: selectedIds,
                       count: visibleSelectedIds.length,
                       onChange: changeSelection,
+                      canSelect: (lead) => mayChangeAssignment(assignmentAccess, lead.assignedSalesPerson),
                     }
                   : undefined
               }
@@ -730,11 +802,13 @@ function Leads({ user, initialStatusFilter = "All", notificationRecord }) {
       )}
 
       {/* Full Lead Form - Admin Only */}
-      {showForm && canManageLeads && (
+      {showForm && (selectedLead ? canEditLead(selectedLead) : canCreateLead) && (
         <LeadForm
           key={selectedLead?._id || "new-lead"}
           initialData={selectedLead}
           user={user}
+          canAssignLead={selectedUserAssignmentAllowed()}
+          managementAccess={managementAccess}
           onSubmit={handleSubmitLead}
           onCancel={() => {
             setShowForm(false);
@@ -744,15 +818,19 @@ function Leads({ user, initialStatusFilter = "All", notificationRecord }) {
           assignees={assignees}
           assigneeLoading={assigneeLoading}
           assigneeError={assigneeError}
+          existingLeads={leads}
+          creationError={creationError}
         />
       )}
 
       {/* View / Role-based Edit */}
-      {viewLead && (
+      {viewLead && visibility === true && (
         <LeadView
           key={viewLead._id}
           lead={viewLead}
           user={user}
+          assignmentAccess={assignmentAccess}
+          managementAccess={managementAccess}
           onClose={() => setViewLead(null)}
           onUpdate={handleUpdateViewedLead}
           onUpdateRequirements={(id, changes) =>
@@ -763,7 +841,7 @@ function Leads({ user, initialStatusFilter = "All", notificationRecord }) {
       )}
 
       {/* Delete - hidden for Sales Executive */}
-      {deleteLead && canManageLeads && (
+      {deleteLead && canDeleteLead(deleteLead) && (
         <DeleteLeadModal
           lead={deleteLead}
           onConfirm={handleDeleteLead}

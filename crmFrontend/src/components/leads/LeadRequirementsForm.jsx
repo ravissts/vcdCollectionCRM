@@ -1,5 +1,5 @@
 ﻿import { useTranslation } from "react-i18next";
-import { leadDate, leadLocale, leadValueLabel } from "./leadDisplay";
+import { leadDate, leadLocale, leadRequirementDescription, leadValueLabel } from "./leadDisplay";
 import { useState } from "react";
 import { commonFields, projectTypes, projectWorkFields, propertyTypes } from "./leadRequirementFields";
 
@@ -95,7 +95,7 @@ function ProjectInformation({ lead, projectType, onProjectTypeChange }) {
     ["projectType", "Project Type", leadValueLabel(t, "projectType", lead.projectType)],
     ["estimatedProjectBudget", "Project Budget", lead.estimatedProjectBudget == null ? "" : currency.format(lead.estimatedProjectBudget)],
     ["expectedStartDate", "Expected Start Date", leadDate(lead.expectedStartDate, locale)],
-    ["requirementDescription", "Additional Requirements", lead.requirementDescription],
+    ["requirementDescription", "Additional Requirements", leadRequirementDescription(lead, i18n)],
     ["city", "City", lead.city],
   ];
 
@@ -106,6 +106,9 @@ function ProjectInformation({ lead, projectType, onProjectTypeChange }) {
         {information.map(([name, label, value]) => {
           const options = name === "propertyType" ? propertyTypes : name === "projectType" ? projectTypes : null;
           const title = t(`leads.fields.${name}`, { defaultValue: label });
+          if (name === "requirementDescription" && onProjectTypeChange) {
+            return <label key={name} className={labelStyle}>{title}<textarea name="requirementDescription" rows={3} defaultValue={lead.requirementDescription || ""} className={`${inputStyle} resize-y`} /></label>;
+          }
           if (!onProjectTypeChange || !options) {
             return <dl key={name}><RequirementValue label={title} value={value} /></dl>;
           }
@@ -170,6 +173,10 @@ function LeadRequirementsForm({ lead, onSave, saving }) {
 
     if (Object.keys(workSelections).length) changes.workSelections = workSelections;
     const update = Object.keys(changes).length ? { requirements: changes } : {};
+    if (form.has("requirementDescription")) {
+      const description = String(form.get("requirementDescription") || "").trim();
+      if (description !== String(lead.requirementDescription || "").trim()) update.requirementDescription = description;
+    }
     for (const [name, options] of [["propertyType", propertyTypes], ["projectType", projectTypes]]) {
       const value = form.get(name);
       if (options.includes(value) && value !== lead[name]) update[name] = value;

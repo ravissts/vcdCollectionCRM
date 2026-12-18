@@ -22,7 +22,7 @@ export function ForgotPasswordDialog({ email, setEmail, status, busy, onClose, o
         <form onSubmit={(event) => { event.preventDefault(); onSubmit(email); }} className="mt-4 space-y-3">
           <label htmlFor="forgot-password-email" className="block text-sm font-medium">{t("login.forgotEmail", { defaultValue: "Your email address" })}</label>
           <input id="forgot-password-email" type="email" required value={email} onChange={(event) => setEmail(event.target.value)} disabled={busy} className="w-full rounded-md border border-[#E4E0D8] px-3 py-2 text-sm" />
-          {status && <p role="status" className="text-sm text-[#555149]">{status}</p>}
+          {status && <p role="status" className="text-sm text-[#555149]">{t(status)}</p>}
           <div className="flex justify-end gap-3">
             <button type="button" onClick={onClose} className="rounded-md px-3 py-2 text-sm">{t("login.forgotClose", { defaultValue: "Close" })}</button>
             <button type="submit" disabled={busy} className="rounded-md bg-[#24231F] px-3 py-2 text-sm text-white disabled:opacity-60">{busy ? t("login.forgotSending", { defaultValue: "Sending..." }) : t("login.forgotSend", { defaultValue: "Notify Admin" })}</button>
@@ -51,9 +51,9 @@ function Login({ onLogin }) {
     setForgotStatus("");
     try {
       await requestPasswordAssistance(address.trim());
-      setForgotStatus(t("login.forgotSent", { defaultValue: "If the email belongs to a sales member, the request has been sent." }));
+      setForgotStatus("login.forgotSent");
     } catch (error) {
-      setForgotStatus(t("login.forgotFailed", { defaultValue: "Unable to send request. Please contact your Admin." }));
+      setForgotStatus("login.forgotFailed");
     } finally { setForgotBusy(false); }
   };
 
@@ -99,7 +99,7 @@ function Login({ onLogin }) {
 
         {/* Heading */}
         <div className="mb-5">
-          <div className="flex justify-end"><select aria-label={t("navbar.selectLanguage")} value={i18n.resolvedLanguage || "en"} onChange={(event) => i18n.changeLanguage(event.target.value)} className="rounded-md border border-[#E4E0D8] px-2 py-1 text-xs"><option value="en">English</option><option value="zh-CN">简体中文</option><option value="ja">日本語</option></select></div>
+          <div className="flex justify-end"><select aria-label={t("navbar.selectLanguage")} value={i18n.resolvedLanguage || "en"} onChange={(event) => i18n.changeLanguage(event.target.value)} className="rounded-md border border-[#E4E0D8] px-2 py-1 text-xs"><option value="en">English</option><option value="zh-CN">简体中文</option></select></div>
           <img src={brandLogo} alt="Italian Bagga by VCD Collections" className="mb-3 h-24 w-32 object-contain" />
           <h1 className="text-[23px] font-bold text-[#252525] tracking-tight">
             {t("app.name")}

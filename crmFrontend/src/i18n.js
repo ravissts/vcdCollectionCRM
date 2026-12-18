@@ -3,11 +3,10 @@ import i18n from "i18next";
 import { initReactI18next } from "react-i18next";
 
 import enTranslation from "./locales/en/translation.json";
-import jaTranslation from "./locales/ja/translation.json";
 import zhCNTranslation from "./locales/zh-CN/translation.json";
 
 const languageKey = "language";
-const supportedLngs = ["en", "ja", "zh-CN"];
+const supportedLngs = ["en", "zh-CN"];
 const savedLanguage = globalThis.localStorage?.getItem(languageKey);
 
 i18n.on("languageChanged", (language) => {
@@ -24,9 +23,6 @@ i18n
     resources: {
       en: {
         translation: enTranslation,
-      },
-      ja: {
-        translation: jaTranslation,
       },
       "zh-CN": {
         translation: zhCNTranslation,

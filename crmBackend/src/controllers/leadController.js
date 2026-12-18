@@ -2,9 +2,14 @@
 const mongoose = require("mongoose");
 const Lead = require("../models/Lead");
 const User = require("../models/User");
+const Role = require("../models/Role");
 const LeadActivity = require("../models/LeadActivity");
 const LeadWorkspaceArchive = require("../models/LeadWorkspaceArchive");
+const Quotation = require("../models/Quotation");
+const { presentLead, validDescriptionTranslations } = require("../services/leadDescriptionLanguage");
 const notificationEvents = require("../services/notificationEvents");
+const { loadAssignmentAccess, assignmentPermission, assignmentChangePermission, assignmentScope } = require("../services/leadAssignmentPermissions");
+const { leadVisibilityFilter } = require("../services/leadVisibility");
 
 const projectTypes = new Set([
   "Residential Interior Design",
@@ -73,6 +78,14 @@ function validateRequirements(requirements) {
   }
 
   return "Expected Completion Date must be a valid YYYY-MM-DD date with a year from 1000 to 9999";
+}
+
+function validOptionalLeadDate(value) {
+  if (value === undefined || value === null || value === "") return true;
+  if (typeof value !== "string" || !/^\d{4}-\d{2}-\d{2}(?:T\d{2}:\d{2}(?::\d{2}(?:\.\d{1,3})?)?(?:Z|[+-]\d{2}:\d{2}))?$/.test(value)) return false;
+  const calendarDate = value.slice(0, 10);
+  const parsed = new Date(`${calendarDate}T00:00:00.000Z`);
+  return Number.isFinite(parsed.getTime()) && parsed.toISOString().slice(0, 10) === calendarDate && Number.isFinite(Date.parse(value));
 }
 
 // Sales Executive allowed update fields
@@ -221,11 +234,13 @@ const valuesAreDifferent = (oldValue, newValue) => {
 // Create Lead
 const createLead = async (req, res) => {
   try {
-    if (req.user.role !== "Admin") {
-      return res.status(403).json({
-        success: false,
-        message: "Only Admin can create leads",
-      });
+    const role = req.user.role === "Admin" ? null : await Role.findOne({ name: req.user.role, isActive: true }).lean();
+    if (req.user.role !== "Admin" && role?.permissions?.["leads:create"] !== true) {
+      return res.status(403).json({ success: false, message: "Create leads permission required" });
+    }
+    if (req.body.assignedSalesPerson) {
+      const access = await loadAssignmentAccess(req.user.id);
+      if (!assignmentPermission(access, "leads:assign")) return res.status(403).json({ success: false, message: "Lead assignment permission required" });
     }
 
     const {
@@ -237,6 +252,7 @@ const createLead = async (req, res) => {
       propertyType,
       projectType,
       requirementDescription,
+      requirementDescriptionI18n,
       requirements,
       estimatedProjectBudget,
       expectedStartDate,
@@ -257,9 +273,20 @@ const createLead = async (req, res) => {
     if (typeof mobileNumber !== "string" || !/^[0-9]{10}$/.test(mobileNumber)) {
       throw new LeadRequestError(400, "Mobile number must contain exactly 10 digits");
     }
+    if (alternateContactNumber != null && alternateContactNumber !== "" && (typeof alternateContactNumber !== "string" || !/^[0-9]{10}$/.test(alternateContactNumber))) {
+      throw new LeadRequestError(400, "Alternate mobile number must contain exactly 10 digits.");
+    }
     if (emailAddress != null && typeof emailAddress !== "string") {
       throw new LeadRequestError(400, "Email address must be text");
     }
+
+    const normalizedEmail = emailAddress?.trim().toLowerCase();
+    if (normalizedEmail && (normalizedEmail.length > 254 || normalizedEmail.indexOf("@") > 64 || !/^[a-z0-9!#$%&'*+/=?^_`{|}~-]+(?:\.[a-z0-9!#$%&'*+/=?^_`{|}~-]+)*@(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/i.test(normalizedEmail))) {
+      throw new LeadRequestError(400, "Enter a valid email address.");
+    }
+
+    if (!validOptionalLeadDate(expectedStartDate)) throw new LeadRequestError(400, "Expected Start Date must be a valid calendar date.");
+    if (!validOptionalLeadDate(enquiryDate)) throw new LeadRequestError(400, "Date of Enquiry must be a valid calendar date.");
 
     if (projectType !== undefined && !projectTypes.has(projectType)) {
       throw new LeadRequestError(400, "Invalid Project Type");
@@ -269,6 +296,10 @@ const createLead = async (req, res) => {
     }
 
     const requirementsError = validateRequirements(requirements);
+
+    if (requirementDescriptionI18n !== undefined && !validDescriptionTranslations(requirementDescriptionI18n)) {
+      throw new LeadRequestError(400, "Invalid requirement description translations");
+    }
 
     if (requirementsError) {
       return res.status(400).json({
@@ -280,12 +311,13 @@ const createLead = async (req, res) => {
     const lead = await createLeadWithActivity({
       customerName: customerName.trim(),
       mobileNumber: mobileNumber.trim(),
-      emailAddress: emailAddress?.trim().toLowerCase() || undefined,
+      emailAddress: normalizedEmail || undefined,
       alternateContactNumber: alternateContactNumber || undefined,
       city: city || undefined,
       propertyType: propertyType || undefined,
       projectType: projectType || undefined,
       requirementDescription: requirementDescription || undefined,
+      requirementDescriptionI18n: requirementDescriptionI18n && { ...requirementDescriptionI18n, ...(requirementDescriptionI18n.sourceLanguage === "" ? { sourceLanguage: undefined } : {}) },
       requirements: requirements || undefined,
       estimatedProjectBudget:
         estimatedProjectBudget !== "" && estimatedProjectBudget != null
@@ -302,7 +334,7 @@ const createLead = async (req, res) => {
     return res.status(201).json({
       success: true,
       message: "Lead created successfully",
-      data: lead,
+      data: presentLead(lead, req.headers?.["accept-language"]),
     });
   } catch (error) {
     return sendLeadError(res, error);
@@ -312,7 +344,7 @@ const createLead = async (req, res) => {
 // Get All Leads
 const getAllLeads = async (req, res) => {
   try {
-    const filter = getLeadAccessFilter(req);
+    const filter = leadVisibilityFilter(req.leadVisibility);
 
     const leads = await Lead.find(filter)
       .populate("assignedSalesPerson", "name email role")
@@ -321,7 +353,7 @@ const getAllLeads = async (req, res) => {
     return res.status(200).json({
       success: true,
       totalLeads: leads.length,
-      data: leads,
+      data: leads.map((lead) => presentLead(lead, req.headers?.["accept-language"])),
     });
   } catch (error) {
     return res.status(500).json({
@@ -394,8 +426,8 @@ const getTeamMemberLead = async (req, res) => {
       { $match: { _id: new mongoose.Types.ObjectId(req.params.leadId), $expr: { $eq: [{ $convert: { input: "$assignedSalesPerson", to: "objectId", onError: null, onNull: null } }, memberId] } } },
       { $lookup: { from: User.collection.name, pipeline: [{ $match: { _id: memberId, role: "Sales Executive", teamLeader: leaderId } }, { $project: { name: 1, email: 1, role: 1 } }], as: "member" } },
       { $match: { "member.0": { $exists: true } } },
-      related(LeadActivity.collection.name, "activities", actorLookup),
-      related("followups", "followUps", followUpLookup),
+      ...(req.managementAccess?.viewActivity ? [related(LeadActivity.collection.name, "activities", actorLookup)] : [{ $set: { activities: [] } }]),
+      ...(req.followUpPermissions?.view ? [related("followups", "followUps", followUpLookup)] : [{ $set: { followUps: [] } }]),
       related("quotations", "quotations", [{ $match: { isDeleted: { $ne: true } } }, { $sort: { createdAt: -1, _id: -1 } }]),
       { $set: { assignedSalesPerson: { $arrayElemAt: ["$member", 0] } } },
       { $project: { member: 0 } },
@@ -403,10 +435,10 @@ const getTeamMemberLead = async (req, res) => {
     if (!result) return res.status(404).json({ success: false, message: "Lead not found or access denied" });
     const { activities, followUps, quotations, ...lead } = result;
     if (!lead.assignmentWorkspace) {
-      for (const field of ["remarks", "requirements", "requirementDescription", "expectedStartDate", "projectType"]) delete lead[field];
+      for (const field of ["remarks", "requirements", "requirementDescription", "requirementDescriptionI18n", "expectedStartDate", "projectType"]) delete lead[field];
       lead.leadStatus = "Assigned";
     }
-    return res.status(200).json({ success: true, data: { lead, activities, followUps, quotations } });
+    return res.status(200).json({ success: true, data: { lead: presentLead(lead, req.headers?.["accept-language"]), activities, followUps, quotations } });
   } catch {
     return res.status(500).json({ success: false, message: "Unable to fetch team lead details" });
   }
@@ -426,7 +458,7 @@ const getSingleLead = async (req, res) => {
 
     const filter = {
       _id: id,
-      ...getLeadAccessFilter(req),
+      ...leadVisibilityFilter(req.leadVisibility),
     };
 
     const lead = await Lead.findOne(filter).populate(
@@ -443,7 +475,7 @@ const getSingleLead = async (req, res) => {
 
     return res.status(200).json({
       success: true,
-      data: lead,
+      data: presentLead(lead, req.headers?.["accept-language"]),
     });
   } catch (error) {
     return res.status(500).json({
@@ -460,6 +492,7 @@ function prepareUpdate(body, existingLead, allowedFields) {
   }
   const data = { ...body };
   if (Object.hasOwn(data, "assignmentWorkspace")) throw new LeadRequestError(403, "Assignment workspace cannot be changed directly");
+  delete data.requirementDescriptionDisplay;
 
   if (Object.hasOwn(data, "estimatedProjectBudget")) {
     const value = data.estimatedProjectBudget;
@@ -478,6 +511,16 @@ function prepareUpdate(body, existingLead, allowedFields) {
     if (invalid.length) {
       throw new LeadRequestError(403, `You are not allowed to update: ${invalid.join(", ")}`);
     }
+  }
+
+  if (Object.hasOwn(data, "requirementDescriptionI18n")) {
+    const translations = data.requirementDescriptionI18n;
+    if (!validDescriptionTranslations(translations)) {
+      throw new LeadRequestError(400, "Invalid requirement description translations");
+    }
+    const previous = existingLead.requirementDescriptionI18n?.toObject?.() || existingLead.requirementDescriptionI18n || {};
+    data.requirementDescriptionI18n = { ...previous, ...translations };
+    if (!data.requirementDescriptionI18n.sourceLanguage) delete data.requirementDescriptionI18n.sourceLanguage;
   }
 
   if (Object.hasOwn(data, "mobileNumber") && (typeof data.mobileNumber !== "string" || !/^[0-9]{10}$/.test(data.mobileNumber))) {
@@ -529,7 +572,7 @@ async function startNewWorkspace(previous, session) {
   return new mongoose.Types.ObjectId();
 }
 
-const workspaceUnset = { remarks: 1, requirements: 1, requirementDescription: 1, expectedStartDate: 1, projectType: 1 };
+const workspaceUnset = { remarks: 1, requirements: 1, requirementDescription: 1, requirementDescriptionI18n: 1, expectedStartDate: 1, projectType: 1 };
 
 function assignmentChange(previous, next) {
   return {
@@ -550,17 +593,21 @@ async function saveLeadUpdate(req, res, drawer = false) {
     return res.status(403).json({ success: false, message: "This lead drawer is read-only" });
   }
 
-  const filter = { _id: id, ...getLeadAccessFilter(req) };
-
   try {
+    const changesAssignment = Object.hasOwn(req.body ?? {}, "assignedSalesPerson");
+    const access = changesAssignment ? await loadAssignmentAccess(req.user.id) : null;
+    if (changesAssignment && !access) throw new LeadRequestError(403, "Lead assignment permission required");
+    const onlyAssignment = changesAssignment && Object.keys(req.body).every((key) => key === "assignedSalesPerson");
+    const scope = changesAssignment && onlyAssignment ? await assignmentScope(access) : getLeadAccessFilter(req);
+    const filter = { _id: id, ...scope };
     await notificationEvents.ensureNotificationIndexes();
     const lead = await Lead.db.transaction(async (session) => {
       const previous = await Lead.findOne(filter).session(session);
       if (!previous) {
         throw new LeadRequestError(404, "Lead not found or access denied");
       }
-      const allowedFields = role === "Team Leader" ? ["leadStatus"] : drawer ? [...DRAWER_UPDATE_FIELDS, "assignedSalesPerson"]
-        : role === "Sales Executive" ? SALES_EXECUTIVE_FIELDS : null;
+      const editableFields = ["customerName", "mobileNumber", "emailAddress", "alternateContactNumber", "city", "propertyType", "projectType", "requirementDescription", "requirementDescriptionI18n", "requirements", "expectedStartDate", "leadSource", "leadPriority", "leadStatus", "remarks", "enquiryDate", "assignedSalesPerson"];
+      const allowedFields = role === "Admin" ? (drawer ? [...DRAWER_UPDATE_FIELDS, "assignedSalesPerson"] : null) : (drawer ? [...DRAWER_UPDATE_FIELDS, "assignedSalesPerson"] : editableFields);
       if (drawer && Object.hasOwn(req.body ?? {}, "estimatedProjectBudget")) {
         throw new LeadRequestError(403, "You are not allowed to update: estimatedProjectBudget");
       }
@@ -569,14 +616,31 @@ async function saveLeadUpdate(req, res, drawer = false) {
         throw new LeadRequestError(400, "Select an active Team Leader or Sales Executive");
       }
       const data = prepareUpdate(req.body, previous, allowedFields);
+      const permissionForField = (field) => {
+        if (field === "assignedSalesPerson" || field === "requirementDescriptionDisplay") return null;
+        if (field === "leadStatus") return "updateStatus";
+        if (field === "remarks") return "addNotes";
+        if (field.startsWith("requirements.") || ["propertyType", "projectType", "requirementDescription", "requirementDescriptionI18n"].includes(field)) return "updateRequirements";
+        return "update";
+      };
+      for (const [field, value] of Object.entries(data)) {
+        const permission = permissionForField(field);
+        if (permission && valuesAreDifferent(getNestedValue(previous, field), value) && !req.managementAccess?.[permission]) {
+          throw new LeadRequestError(403, `Lead ${permission} permission required`);
+        }
+      }
       if (role === "Sales Executive" && Object.hasOwn(data, "leadStatus") && data.leadStatus !== previous.leadStatus) {
         if (terminalLeadStatuses.has(previous.leadStatus)) throw new LeadRequestError(403, "A final lead status cannot be changed by a Sales Executive");
         if (!salesEditableLeadStatuses.has(data.leadStatus)) throw new LeadRequestError(400, "Select Pending, Follow-up, Won, Lost or Closed");
         if (previous.leadStatus !== "Pending" && !legacyWorkingStatuses.has(previous.leadStatus)) throw new LeadRequestError(403, "Ask an Admin or Team Leader to correct the existing lead status");
       }
-      if (role === "Team Leader" && Object.hasOwn(data, "leadStatus") && !editableLeadStatuses.has(data.leadStatus)) throw new LeadRequestError(400, "Select Pending, Won, Lost or Closed");
+      if (role === "Team Leader" && Object.hasOwn(data, "leadStatus") && data.leadStatus !== previous.leadStatus && !editableLeadStatuses.has(data.leadStatus)) throw new LeadRequestError(400, "Select Pending, Won, Lost or Closed");
       if (!["Admin", "Team Leader", "Sales Executive"].includes(role)) {
         throw new LeadRequestError(403, "This role has read-only lead access");
+      }
+      if (Object.hasOwn(data, "assignedSalesPerson")) {
+        const required = assignmentChangePermission(previous.assignedSalesPerson, data.assignedSalesPerson);
+        if (required && !assignmentPermission(access, required)) throw new LeadRequestError(403, `${required} permission required`);
       }
       await validateAssignee(data.assignedSalesPerson, session);
       const assignmentRequested = Object.hasOwn(data, "assignedSalesPerson") && data.assignedSalesPerson != null && String(data.assignedSalesPerson) !== String(previous.assignedSalesPerson ?? "");
@@ -584,6 +648,13 @@ async function saveLeadUpdate(req, res, drawer = false) {
       if (assignmentRequested) data.leadStatus = "Assigned";
       if (assignmentChanged) {
         data.assignmentWorkspace = await startNewWorkspace(previous, session);
+        if (Object.hasOwn(data, "requirementDescriptionI18n")) {
+          const submitted = req.body.requirementDescriptionI18n;
+          const old = previous.requirementDescriptionI18n?.toObject?.() || previous.requirementDescriptionI18n || {};
+          const fresh = Object.fromEntries(Object.entries(submitted).filter(([key, value]) => value && value !== old[key]));
+          if (Object.keys(fresh).length) data.requirementDescriptionI18n = fresh;
+          else delete data.requirementDescriptionI18n;
+        }
         if (Object.hasOwn(data, "remarks")) {
           const submitted = req.body.remarks.trim();
           if (submitted === String(previous.remarks || "").trim()) delete data.remarks;
@@ -620,7 +691,7 @@ async function saveLeadUpdate(req, res, drawer = false) {
       }
 
       const changes = Object.keys(data)
-        .filter(field => field !== "assignedSalesPerson" && field !== "assignmentWorkspace")
+        .filter(field => field !== "assignedSalesPerson" && field !== "assignmentWorkspace" && field !== "requirementDescriptionI18n")
         .flatMap(field => {
           const selection = field.startsWith("requirements.workSelections.");
           const name = field.split(".").at(-1);
@@ -667,7 +738,7 @@ async function saveLeadUpdate(req, res, drawer = false) {
     return res.status(200).json({
       success: true,
       message: "Lead updated successfully",
-      data: lead,
+      data: presentLead(lead, req.headers?.["accept-language"]),
     });
   } catch (error) {
     return sendLeadError(res, error);
@@ -682,12 +753,10 @@ const getDrawerAssignees = async (req, res) => {
   if (!mongoose.isObjectIdOrHexString(id)) {
     return res.status(400).json({ success: false, message: "Invalid Lead ID" });
   }
-  if (req.user.role !== "Admin" && req.user.role !== "Sales Executive") {
-    return res.status(403).json({ success: false, message: "This lead drawer is read-only" });
-  }
-
   try {
-    if (!await Lead.exists({ _id: id, ...getLeadAccessFilter(req) })) {
+    const access = await loadAssignmentAccess(req.user.id);
+    if (!assignmentPermission(access, "leads:assign") && !assignmentPermission(access, "leads:reassign")) return res.status(403).json({ success: false, message: "Lead assignment permission required" });
+    if (!await Lead.exists({ _id: id, ...await assignmentScope(access) })) {
       throw new LeadRequestError(404, "Lead not found or access denied");
     }
     const data = await User.find(eligibleAssigneeFilter).select("name role").sort({ name: 1 }).lean();
@@ -697,15 +766,20 @@ const getDrawerAssignees = async (req, res) => {
   }
 };
 
+const getAssignmentPermissions = async (req, res) => {
+  try {
+    const access = await loadAssignmentAccess(req.user.id);
+    if (!access) return res.status(403).json({ success: false, message: "Account is inactive or unavailable" });
+    return res.status(200).json({ success: true, data: {
+      assign: assignmentPermission(access, "leads:assign"),
+      reassign: assignmentPermission(access, "leads:reassign"),
+      bulkAssign: assignmentPermission(access, "leads:bulkAssign"),
+    } });
+  } catch { return res.status(500).json({ success: false, message: "Unable to load assignment permissions" }); }
+};
+
 // Bulk Assign Leads - Admin Only
 const bulkAssignLeads = async (req, res) => {
-  if (req.user.role !== "Admin") {
-    return res.status(403).json({
-      success: false,
-      message: "Admin access required",
-    });
-  }
-
   const { leadIds, assigneeId } = req.body ?? {};
 
   const isId = (id) =>
@@ -724,9 +798,11 @@ const bulkAssignLeads = async (req, res) => {
   }
 
   const ids = [...new Set(leadIds.map((id) => id.toLowerCase()))];
-  const filter = { _id: { $in: ids } };
 
   try {
+    const access = await loadAssignmentAccess(req.user.id);
+    if (!assignmentPermission(access, "leads:bulkAssign")) throw new LeadRequestError(403, "leads:bulkAssign permission required");
+    const filter = { _id: { $in: ids }, $and: [await assignmentScope(access), leadVisibilityFilter(req.leadVisibility)] };
     await notificationEvents.ensureNotificationIndexes();
     const data = await Lead.db.transaction(async (session) => {
       const assignee = await activeAssignee(assigneeId, session);
@@ -741,6 +817,11 @@ const bulkAssignLeads = async (req, res) => {
       if (previousLeads.length !== ids.length) {
         throw new LeadRequestError(404,
           "Some selected leads no longer exist. Refresh the leads and try again.");
+      }
+
+      for (const previous of previousLeads) {
+        const required = assignmentChangePermission(previous.assignedSalesPerson, assignee._id);
+        if (required && !assignmentPermission(access, required)) throw new LeadRequestError(403, `${required} permission required`);
       }
 
       const { matchedCount } = await Lead.updateMany(
@@ -819,7 +900,7 @@ const getLeadActivities = async (req, res) => {
     // Check lead access
     const filter = {
       _id: id,
-      ...getLeadAccessFilter(req),
+      ...leadVisibilityFilter(req.leadVisibility),
     };
 
     const lead = await Lead.findOne(filter).select("_id assignmentWorkspace");
@@ -941,13 +1022,6 @@ const getLeadWorkspaceHistory = async (req, res) => {
 // Delete Lead - Admin Only
 const deleteLead = async (req, res) => {
   try {
-    if (req.user.role !== "Admin") {
-      return res.status(403).json({
-        success: false,
-        message: "Only Admin can delete leads",
-      });
-    }
-
     const { id } = req.params;
 
     if (!mongoose.Types.ObjectId.isValid(id)) {
@@ -957,7 +1031,19 @@ const deleteLead = async (req, res) => {
       });
     }
 
-    const lead = await Lead.findByIdAndDelete(id);
+    const lead = await Lead.db.transaction(async (session) => {
+      const filter = { _id: id, ...getLeadAccessFilter(req) };
+      // Quotation creation writes the same lead in its transaction, preventing a race.
+      const existing = await Lead.findOneAndUpdate(filter, { $inc: { __v: 1 } }, { session, timestamps: false, returnDocument: "after" });
+      if (!existing) return null;
+      if (await Quotation.exists({ leadId: existing._id, isDeleted: { $ne: true } }).session(session)) {
+        const error = new Error("Cannot delete a lead with an active quotation.");
+        error.status = 409;
+        throw error;
+      }
+      await Lead.deleteOne(filter, { session });
+      return existing;
+    });
 
     if (!lead) {
       return res.status(404).json({
@@ -971,7 +1057,7 @@ const deleteLead = async (req, res) => {
       message: "Lead deleted successfully",
     });
   } catch (error) {
-    return res.status(500).json({
+    return res.status(error.status === 409 ? 409 : 500).json({
       success: false,
       message: error.message,
     });
@@ -988,6 +1074,7 @@ module.exports = {
   updateLead,
   updateLeadFromDrawer,
   getDrawerAssignees,
+  getAssignmentPermissions,
   bulkAssignLeads,
   deleteLead,
   getLeadActivities,

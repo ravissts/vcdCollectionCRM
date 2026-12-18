@@ -57,6 +57,11 @@ const leadSchema = new mongoose.Schema(
       type: String,
       trim: true,
     },
+    requirementDescriptionI18n: {
+      sourceLanguage: { type: String, enum: ["en", "zh-CN"] },
+      en: { type: String, trim: true },
+      zhCN: { type: String, trim: true },
+    },
 
     // Lead Requirement Management
     requirements: {

@@ -1,6 +1,8 @@
 
 import api from "./api";
 
+export const getUserManagementPermissions = () => api("/users/management-permissions");
+
 // Get All Users
 export const getAllUsers = async () => {
   return await api("/users");

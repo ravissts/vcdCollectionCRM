@@ -1,5 +1,8 @@
 import english from "../../locales/en/translation.json";
 import { requirementLabels } from "./leadRequirementFields";
+import leadStatuses from "./leadStatus";
+
+const knownLeadStatuses = new Set([...leadStatuses, "Interested", "Confirmed", "In Progress", "Converted"]);
 
 const valueGroups = {
   leadStatus: "leads.statuses",
@@ -18,12 +21,19 @@ export function leadValueLabel(t, field, value) {
   if (optionKey) return t(`leads.options.${field}.${optionKey}`, { defaultValue: value });
   const group = valueGroups[field];
   if (!group || typeof value !== "string" || !value) return value;
+  if (field === "leadStatus" && !knownLeadStatuses.has(value)) return value;
   const key = field === "role" ? value : value.trim().toLowerCase().replace(/[\s-]+/g, "");
   return t(`${group}.${key}`, { defaultValue: value });
 }
 
 export function leadLocale(i18n) {
-  return i18n.resolvedLanguage === "ja" ? "ja-JP" : i18n.resolvedLanguage === "zh-CN" ? "zh-CN" : "en-IN";
+  return i18n.resolvedLanguage === "zh-CN" ? "zh-CN" : "en-IN";
+}
+
+export function leadRequirementDescription(lead, i18n) {
+  const key = i18n.resolvedLanguage === "zh-CN" ? "zhCN" : "en";
+  const value = lead.requirementDescriptionI18n?.[key];
+  return typeof value === "string" && value.trim() ? value : lead.requirementDescription;
 }
 
 export function leadDate(value, locale, options = {}) {
@@ -54,6 +64,12 @@ errors.set("Lead not found", "leads.errors.notFound");
 errors.set("Unable to assign the selected leads", "leads.errors.assign");
 
 export function leadErrorLabel(t, { message, fallback }) {
+  const detailMessages = t("leadDetailUi.errors", { returnObjects: true });
+  if (detailMessages?.[normalizeMessage(message)]) return detailMessages[normalizeMessage(message)];
+  const statusMessages = t("statusUi.errors", { returnObjects: true });
+  if (statusMessages?.[normalizeMessage(message)]) return statusMessages[normalizeMessage(message)];
+  const assignmentMessages = t("assignmentUi.errors", { returnObjects: true, nsSeparator: false });
+  if (assignmentMessages?.[normalizeMessage(message)]) return assignmentMessages[normalizeMessage(message)];
   if (normalizeMessage(message) === "Mobile number already exists") return t("leadForm.duplicateMobile", { defaultValue: "Mobile number already exists" });
   if (normalizeMessage(message) === "Email address already exists") return t("leadForm.duplicateEmail", { defaultValue: "Email address already exists" });
   if (normalizeMessage(message) === "Mobile number must contain exactly 10 digits") return t("leadForm.mobileValidation", { defaultValue: "Mobile number must contain exactly 10 digits" });

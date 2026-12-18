@@ -234,7 +234,7 @@ const createFollowUp = async (req, res) => {
   let session;
 
   try {
-    if (!["Admin", "Sales Executive"].includes(req.user.role)) {
+    if (!allowedRoles.includes(req.user.role)) {
       return res.status(403).json({
         success: false,
         message: "Only Admin or Sales Executive can create follow-ups",
@@ -249,6 +249,10 @@ const createFollowUp = async (req, res) => {
       discussionNotes,
       nextFollowUpDate,
     } = req.body;
+
+    if (followUpType === "Site Visit" && req.user.role !== "Admin" && req.followUpPermissions?.scheduleSiteVisit !== true) {
+      return res.status(403).json({ success: false, message: "Site visit scheduling permission required" });
+    }
 
     if (
       !leadId ||
@@ -309,7 +313,7 @@ const createFollowUp = async (req, res) => {
     await session.withTransaction(async () => {
       const assignedLead = await Lead.findOneAndUpdate({
         _id: leadId,
-        ...(req.user.role === "Sales Executive" ? { assignedSalesPerson: req.user.id } : {}),
+        ...(req.user.role !== "Admin" ? { assignedSalesPerson: req.user.id } : {}),
       }, { $inc: { __v: 1 } }, { session, timestamps: false, returnDocument: "after" })
         .select("_id assignmentWorkspace")
         .session(session);
@@ -380,7 +384,7 @@ const updateFollowUp = async (req, res) => {
   let session;
 
   try {
-    if (!["Admin", "Sales Executive"].includes(req.user.role)) {
+    if (!allowedRoles.includes(req.user.role)) {
       return res.status(403).json({
         success: false,
         message: "Only Admin or Sales Executive can update follow-ups",
@@ -513,7 +517,7 @@ const updateFollowUp = async (req, res) => {
     await session.withTransaction(async () => {
       const followUp = await FollowUp.findOne({
         _id: id,
-        ...(req.user.role === "Sales Executive" ? { createdBy: req.user.id } : {}),
+        ...(req.user.role !== "Admin" ? { createdBy: req.user.id } : {}),
       }).session(session);
 
       if (!followUp) {
@@ -524,9 +528,17 @@ const updateFollowUp = async (req, res) => {
         throw error;
       }
 
+      const nextType = updateData.followUpType ?? followUp.followUpType;
+      const scheduleChanged = ["followUpType", "followUpDate", "followUpTime", "nextFollowUpDate"].some((field) => Object.hasOwn(updateData, field) && valuesAreDifferent(followUp[field], field.toLowerCase().includes("date") && updateData[field] ? new Date(updateData[field]) : updateData[field])) || (updateData.status === "Rescheduled" && followUp.status !== "Rescheduled");
+      if (req.user.role !== "Admin" && (followUp.followUpType === "Site Visit" || nextType === "Site Visit") && scheduleChanged && req.followUpPermissions?.scheduleSiteVisit !== true) {
+        const error = new Error("Site visit scheduling permission required");
+        error.status = 403;
+        throw error;
+      }
+
       const assignedLead = await Lead.findOneAndUpdate({
         _id: followUp.leadId,
-        ...(req.user.role === "Sales Executive" ? { assignedSalesPerson: req.user.id, assignmentWorkspace: followUp.assignmentWorkspace || null } : {}),
+        ...(req.user.role !== "Admin" ? { assignedSalesPerson: req.user.id, assignmentWorkspace: followUp.assignmentWorkspace || null } : {}),
       }, { $inc: { __v: 1 } }, { session, timestamps: false, returnDocument: "after" })
         .select("_id")
         .session(session);

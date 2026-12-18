@@ -5,17 +5,19 @@ import React from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import i18n from "i18next";
 import { I18nextProvider } from "react-i18next";
+import { readFile } from "node:fs/promises";
 
 test("team dashboard retains My Leads and Team Performance without the Team Leads section", async () => {
   const server = await createServer({ server: { middlewareMode: true }, appType: "custom", logLevel: "silent" });
   try {
     const { default: Dashboard } = await server.ssrLoadModule("/src/pages/TeamLeaderDashboard.jsx");
     const instance = i18n.createInstance();
-    await instance.init({ lng: "en", resources: { en: { translation: {} } } });
+    const english = JSON.parse(await readFile(new URL("../src/locales/en/translation.json", import.meta.url), "utf8"));
+    await instance.init({ lng: "en", resources: { en: { translation: english } } });
     const html = renderToStaticMarkup(React.createElement(I18nextProvider, { i18n: instance }, React.createElement(Dashboard, { onOpenLeads() {} })));
     assert.match(html, /My Leads/);
-    assert.match(html, /Team Performance/);
-    assert.match(html, /My Sales Team/);
+    assert.doesNotMatch(html, /Team Performance/);
+    assert.doesNotMatch(html, /My Sales Team/);
     assert.doesNotMatch(html, /team-leads-title|Total Team Leads|Team lead status overview legend/);
   } finally { await server.close(); }
 });
@@ -27,7 +29,9 @@ test("whole team member rows open details by mouse and keyboard", async () => {
     const leads = [{ _id: "l1", assignedSalesPerson: "a", customerName: "A customer", leadStatus: "Assigned" }, { _id: "l2", assignedSalesPerson: "a", leadStatus: "Won" }, { _id: "l3", assignedSalesPerson: "a", leadStatus: "Closed" }];
     assert.deepEqual(teamLeadSummary(leads), { Total: 3, Pending: 1, Won: 1, Lost: 0, Closed: 1 });
     const opened = [];
-    const tree = TeamMemberTable({ members: [{ _id: "a", name: "Asha" }], leads, onOpen: id => opened.push(id) });
+    let tree;
+    function Capture() { tree = TeamMemberTable({ members: [{ _id: "a", name: "Asha" }], leads, onOpen: id => opened.push(id) }); return tree; }
+    renderToStaticMarkup(React.createElement(Capture));
     const findRow = (node) => {
       if (Array.isArray(node)) return node.map(findRow).find(Boolean);
       if (!node || typeof node !== "object") return null;

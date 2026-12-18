@@ -20,6 +20,17 @@ test("PDF generation produces a document from quotation snapshots", async () => 
   assert.ok(pdf.length > 1000);
 });
 
+test("Chinese PDF translates labels and keeps customer data and saved totals", async (context) => {
+  const original = PDFDocument.prototype.text;
+  const calls = [];
+  context.mock.method(PDFDocument.prototype, "text", function (...args) { calls.push(String(args[0])); return original.apply(this, args); });
+  const item = { ...sample.items[0], materialName: "Custom material", taxableAmount: 1800, measurementSnapshot: { calculationMethod: "FIXED", sectionGst: true } };
+  const pdf = await generateQuotationPdf({ ...sample, customerName: "Customer Original", items: [item] }, "zh-CN");
+  assert.equal(pdf.subarray(0, 5).toString(), "%PDF-");
+  for (const text of ["报价单", "客户姓名", "Customer Original", "Custom material", "中央商品及服务税（9%）", "预计总费用"]) assert.ok(calls.includes(text), text);
+  assert.ok(calls.some(value => value.includes("2,124.00")));
+});
+
 test("PDF uses the existing logo and linked customer and representative details", async (context) => {
   const leadId = new mongoose.Types.ObjectId();
   const creatorId = new mongoose.Types.ObjectId();

@@ -14,7 +14,7 @@ test("create and edit lead fields expose the ten-digit requirement", async () =>
     for (const initialData of [undefined, { _id: "id", mobileNumber: "9876543210" }]) {
       const html = renderToStaticMarkup(React.createElement(I18nextProvider, { i18n: instance }, React.createElement(Form, { initialData })));
       const input = html.match(/<input[^>]*name="mobileNumber"[^>]*>/)?.[0];
-      assert.ok(input); assert.match(input, /pattern="\[0-9\]\{10\}"/); assert.match(input, /maxLength="10"/); assert.match(input, /inputMode="numeric"/);
+      assert.ok(input); assert.match(input, /pattern="\[0-9\]\{10\}"/); if (initialData) assert.match(input, /maxLength="10"/); else assert.doesNotMatch(input, /maxLength=/); assert.match(input, /inputMode="numeric"/);
       assert.match(html, /Mobile number must contain exactly 10 digits/);
     }
   } finally { await server.close(); }
@@ -28,5 +28,17 @@ test("duplicate messages remain visible when rendered through the lead error for
     for (const message of ["Mobile number already exists", "Email address already exists"]) {
       assert.equal(leadErrorLabel(translate, { message, fallback: "leads.errors.save" }), message);
     }
+  } finally { await server.close(); }
+});
+
+
+test("creation reports an overlong primary mobile as invalid", async () => {
+  const server = await createServer({ server: { middlewareMode: true }, appType: "custom", logLevel: "silent" });
+  try {
+    const { validateLeadCreation } = await server.ssrLoadModule("/src/components/leads/leadCreationValidation.js");
+    const mobile = { name: "mobileNumber", value: "9876543210123", type: "tel", willValidate: true, validity: { valid: false, patternMismatch: true } };
+    const errors = validateLeadCreation([mobile], [], (_key, options) => options?.defaultValue || "");
+    assert.equal(mobile.value, "9876543210123");
+    assert.match(errors[0].message, /exactly 10 digits/i);
   } finally { await server.close(); }
 });

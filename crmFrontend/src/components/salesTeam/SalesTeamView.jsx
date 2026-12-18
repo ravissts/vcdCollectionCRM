@@ -1,5 +1,6 @@
-
+import { useTranslation } from "react-i18next";
 function SalesTeamView({ user, onClose, onEdit }) {
+  const { t, i18n } = useTranslation();
   if (!user) return null;
 
   const detailSections = [
@@ -15,12 +16,12 @@ function SalesTeamView({ user, onClose, onEdit }) {
     {
       title: "Role & Status",
       fields: [
-        ["Role", user.role],
-        ["Account Status", user.isActive ? "Active" : "Inactive"],
+        ["Role", user.role ? t(`roles.${user.role}`, { defaultValue: user.role }) : user.role],
+        ["Account Status", t(user.isActive ? "teamUi.Active" : "teamUi.Inactive")],
         [
           "Joined Date",
           user.createdAt
-            ? new Date(user.createdAt).toLocaleDateString("en-IN")
+            ? new Date(user.createdAt).toLocaleDateString(i18n.resolvedLanguage || "en")
             : "-",
         ],
       ],
@@ -33,11 +34,11 @@ function SalesTeamView({ user, onClose, onEdit }) {
       <div className="flex items-center justify-between gap-4 px-6 py-5 border-b border-[#E4E0D8]">
         <div>
           <h2 className="text-lg font-semibold text-[#252525]">
-            Team Member Details
+            {t("teamUi.Team Member Details")}
           </h2>
 
           <p className="text-sm text-[#858078] mt-1">
-            {user.name || "Employee Information"}
+            {user.name || t("teamUi.Employee Information")}
           </p>
         </div>
 
@@ -46,7 +47,7 @@ function SalesTeamView({ user, onClose, onEdit }) {
           onClick={onClose}
           className="text-sm text-[#858078] hover:text-[#252525]"
         >
-          Close
+          {t("common.close")}
         </button>
       </div>
 
@@ -55,14 +56,14 @@ function SalesTeamView({ user, onClose, onEdit }) {
         {detailSections.map((section) => (
           <section key={section.title}>
             <h3 className="text-sm font-semibold text-[#252525] mb-4">
-              {section.title}
+              {t(`teamUi.${section.title}`)}
             </h3>
 
             <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-5">
               {section.fields.map(([label, value]) => (
                 <div key={label} className="min-w-0">
                   <p className="text-xs font-medium text-[#858078] mb-1.5">
-                    {label}
+                    {t(`teamUi.${label}`)}
                   </p>
 
                   <p className="text-sm text-[#252525] break-words whitespace-pre-wrap">
@@ -82,16 +83,16 @@ function SalesTeamView({ user, onClose, onEdit }) {
           onClick={onClose}
           className="px-5 py-2.5 text-sm font-medium text-[#555149] border border-[#E4E0D8] rounded-lg hover:bg-[#F3F0E7]"
         >
-          Close
+          {t("common.close")}
         </button>
 
-        <button
+        {onEdit && <button
           type="button"
           onClick={() => onEdit?.(user)}
           className="px-5 py-2.5 text-sm font-medium text-white bg-[#24231F] rounded-lg hover:bg-[#302F2D]"
         >
-          Edit Member
-        </button>
+          {t("teamUi.Edit Member")}
+        </button>}
       </div>
     </div>
   );

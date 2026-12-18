@@ -1,4 +1,5 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
+import { useTranslation } from "react-i18next";
 import { duplicateMemberMessage } from "./memberDuplicateValidation";
 
 
@@ -11,6 +12,8 @@ function SalesTeamForm({
   canAssignTeamLeader = false,
   users = [],
 }) {
+  const { t } = useTranslation();
+  const formRef = useRef(null);
   const [role, setRole] = useState(initialData?.role || "");
   const [validationError, setValidationError] = useState("");
   const inputClass =
@@ -19,12 +22,27 @@ function SalesTeamForm({
   const labelClass =
     "block text-sm font-medium text-[#555149] mb-2";
 
+  const localizeValidity = (field) => {
+    field.setCustomValidity("");
+    if (field.validity.valueMissing) field.setCustomValidity(t("teamUi.validation.required"));
+    else if ((field.validity.typeMismatch || field.validity.patternMismatch) && field.type === "email") field.setCustomValidity(t("teamUi.validation.email"));
+    else if (field.validity.patternMismatch && field.name === "mobile") field.setCustomValidity(t("teamUi.validation.mobile"));
+    else if (field.validity.tooShort && field.name === "password") field.setCustomValidity(t("teamUi.validation.password"));
+  };
+
+  useEffect(() => {
+    for (const field of Array.from(formRef.current?.elements || [])) {
+      if (field.validity?.customError) localizeValidity(field);
+    }
+  }, [t]);
+
   const handleSubmit = (event) => {
     event.preventDefault();
 
     const formData = new FormData(event.currentTarget);
     const userData = Object.fromEntries(formData.entries());
 
+    if (!/^[a-zA-Z0-9.!#$%&'*+/=?^_`{|}~-]+@[a-zA-Z0-9](?:[a-zA-Z0-9-]*[a-zA-Z0-9])?(?:\.[a-zA-Z0-9](?:[a-zA-Z0-9-]*[a-zA-Z0-9])?)+$/.test(userData.email.trim()) || userData.email.trim().split("@")[0].includes("..")) { setValidationError("Please enter a valid email address."); return; }
     const duplicate = duplicateMemberMessage(users, userData, initialData?._id);
     if (duplicate) { setValidationError(duplicate); return; }
     setValidationError("");
@@ -43,59 +61,61 @@ function SalesTeamForm({
 
   return (
     <form
+      ref={formRef}
       onSubmit={handleSubmit}
+      onInvalid={(event) => localizeValidity(event.target)}
+      onInput={(event) => event.target.setCustomValidity?.("")}
       className="bg-white border border-[#E4E0D8] rounded-xl overflow-hidden"
     >
       <div className="px-6 py-5 border-b border-[#E4E0D8]">
         <h2 className="text-lg font-semibold text-[#252525]">
-          {initialData ? "Edit Team Member" : "Add New Team Member"}
+          {t(initialData ? "teamUi.Edit Team Member" : "teamUi.Add New Team Member")}
         </h2>
 
         <p className="text-sm text-[#858078] mt-1">
-          {initialData
-            ? "Update employee details."
-            : "Enter new team member details."}
+          {t(initialData ? "teamUi.updateDescription" : "teamUi.addDescription")}
         </p>
       </div>
 
       <div className="p-6 space-y-7">
-        {validationError && <p role="alert" className="text-sm text-red-700">{validationError}</p>}
+        {validationError && <p role="alert" className="text-sm text-red-700">{t("teamUi.messages", { returnObjects: true })[validationError] || validationError}</p>}
         <section>
           <h3 className="text-sm font-semibold text-[#252525] mb-4">
-            Employee Information
+            {t("teamUi.Employee Information")}
           </h3>
 
           <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-5">
             <div>
-              <label className={labelClass}>Employee Name *</label>
+              <label className={labelClass}>{t("teamUi.Employee Name")} *</label>
               <input
                 name="name"
                 type="text"
                 defaultValue={initialData?.name || ""}
-                placeholder="Enter employee name"
+                placeholder={t("teamUi.Enter employee name")}
                 className={inputClass}
                 required
               />
             </div>
 
             <div>
-              <label className={labelClass}>Email Address *</label>
+              <label className={labelClass}>{t("teamUi.Email Address")} *</label>
               <input
                 name="email"
                 type="email"
+                pattern="[^\s@]+@[^\s@.]+(\.[^\s@.]+)+"
                 defaultValue={initialData?.email || ""}
-                placeholder="Enter email address"
+                placeholder={t("teamUi.Enter email address")}
                 className={inputClass}
                 required
               />
             </div>
 
               <div>
-                <label className={labelClass}>Password{initialData ? " (optional)" : " *"}</label>
+                <label className={labelClass}>{t("teamUi.Password")}{initialData ? ` (${t("teamUi.optional")})` : " *"}</label>
                 <input
                   name="password"
                   type="password"
-                  placeholder={initialData ? "Leave blank to keep current password" : "Enter password"}
+                  placeholder={t(initialData ? "teamUi.Leave blank to keep current password" : "teamUi.Enter password")}
                   minLength="8"
                   className={inputClass}
                   required={!initialData}
@@ -104,23 +124,26 @@ function SalesTeamForm({
               </div>
 
             <div>
-              <label className={labelClass}>Mobile Number</label>
+              <label className={labelClass}>{t("teamUi.Mobile Number")}</label>
               <input
                 name="mobile"
                 type="tel"
+                inputMode="numeric"
+                pattern="[0-9]{10}"
+                onInput={(event) => { event.currentTarget.value = event.currentTarget.value.replace(/[^0-9]/g, ""); }}
                 defaultValue={initialData?.mobile || ""}
-                placeholder="Enter mobile number"
+                placeholder={t("teamUi.Enter mobile number")}
                 className={inputClass}
               />
             </div>
 
             <div>
-              <label className={labelClass}>Department</label>
+              <label className={labelClass}>{t("teamUi.Department")}</label>
               <input
                 name="department"
                 type="text"
                 defaultValue={initialData?.department || ""}
-                placeholder="Enter department"
+                placeholder={t("teamUi.Enter department")}
                 className={inputClass}
               />
             </div>
@@ -129,12 +152,12 @@ function SalesTeamForm({
 
         <section>
           <h3 className="text-sm font-semibold text-[#252525] mb-4">
-            Role & Status
+            {t("teamUi.Role & Status")}
           </h3>
 
           <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-5">
             <div>
-              <label className={labelClass}>Role *</label>
+              <label className={labelClass}>{t("teamUi.Role")} *</label>
               <select
                 name="role"
                 value={role}
@@ -142,23 +165,23 @@ function SalesTeamForm({
                 className={inputClass}
                 required
               >
-                <option value="">Select role</option>
-                <option value="Admin">Admin</option>
-                <option value="Team Leader">Team Leader</option>
-                <option value="Sales Executive">Sales Executive</option>
+                <option value="">{t("teamUi.Select role")}</option>
+                <option value="Admin">{t("roles.Admin")}</option>
+                <option value="Team Leader">{t("roles.Team Leader")}</option>
+                <option value="Sales Executive">{t("roles.Sales Executive")}</option>
               </select>
             </div>
 
             {canAssignTeamLeader && role === "Sales Executive" && <div>
-              <label className={labelClass} htmlFor="team-leader">Team Leader</label>
+              <label className={labelClass} htmlFor="team-leader">{t("roles.Team Leader")}</label>
               <select id="team-leader" name="teamLeader" className={inputClass} defaultValue={initialData?.teamLeader?._id || initialData?.teamLeader || ""}>
-                <option value="">Unassigned</option>
-                {teamLeaders.map((leader) => <option key={leader._id} value={leader._id}>{leader.name}{!leader.isActive ? " (Inactive)" : ""}</option>)}
+                <option value="">{t("teamUi.Unassigned")}</option>
+                {teamLeaders.map((leader) => <option key={leader._id} value={leader._id}>{leader.name}{!leader.isActive ? ` (${t("teamUi.Inactive")})` : ""}</option>)}
               </select>
             </div>}
 
             <div>
-              <label className={labelClass}>Status</label>
+              <label className={labelClass}>{t("teamUi.Status")}</label>
               <select
                 name="isActive"
                 defaultValue={
@@ -166,8 +189,8 @@ function SalesTeamForm({
                 }
                 className={inputClass}
               >
-                <option value="true">Active</option>
-                <option value="false">Inactive</option>
+                <option value="true">{t("teamUi.Active")}</option>
+                <option value="false">{t("teamUi.Inactive")}</option>
               </select>
             </div>
           </div>
@@ -181,7 +204,7 @@ function SalesTeamForm({
           disabled={saving}
           className="px-5 py-2.5 text-sm font-medium text-[#555149] border border-[#E4E0D8] rounded-lg hover:bg-[#F3F0E7] disabled:opacity-50"
         >
-          Cancel
+          {t("common.cancel")}
         </button>
 
         <button
@@ -189,11 +212,7 @@ function SalesTeamForm({
           disabled={saving}
           className="px-5 py-2.5 text-sm font-medium text-white bg-[#24231F] rounded-lg hover:bg-[#302F2D] disabled:opacity-50"
         >
-          {saving
-            ? "Saving..."
-            : initialData
-              ? "Update Member"
-              : "Save Member"}
+          {saving ? t("common.saving") : t(initialData ? "teamUi.Update Member" : "teamUi.Save Member")}
         </button>
       </div>
     </form>

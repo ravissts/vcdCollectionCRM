@@ -1,10 +1,12 @@
 
 import { useEffect, useState } from "react";
+import { useTranslation } from "react-i18next";
 
 import SalesTeamHeader from "../components/salesTeam/SalesTeamHeader";
 import SalesTeamTable from "../components/salesTeam/SalesTeamTable";
 import SalesTeamForm from "../components/salesTeam/SalesTeamForm";
 import SalesTeamView from "../components/salesTeam/SalesTeamView";
+import AdminMemberDrawer from "../components/salesTeam/AdminMemberDrawer";
 import TeamLeaderMemberView from "../components/salesTeam/TeamLeaderMemberView";
 import ConfirmDeleteModal from "../layouts/ConfirmDeleteModal";
 
@@ -15,14 +17,17 @@ import {
   updateUser,
   deleteUser,
   updateUserStatus,
+  getUserManagementPermissions,
 } from "../services/userService";
 
 function SalesTeam({ notificationRecord }) {
+  const { t } = useTranslation();
   const [users, setUsers] = useState([]);
 
   const [showForm, setShowForm] = useState(false);
   const [selectedUser, setSelectedUser] = useState(null);
   const [viewUser, setViewUser] = useState(null);
+  const [showFullMember, setShowFullMember] = useState(false);
   const [deleteUserData, setDeleteUserData] = useState(null);
 
   const [loading, setLoading] = useState(true);
@@ -30,6 +35,7 @@ function SalesTeam({ notificationRecord }) {
   const [deleting, setDeleting] = useState(false);
   const [updatingStatusId, setUpdatingStatusId] = useState(null);
   const [error, setError] = useState("");
+  const [canManageUsers, setCanManageUsers] = useState(false);
 
   // Logged-in User
   const loggedInUser = JSON.parse(
@@ -59,6 +65,16 @@ function SalesTeam({ notificationRecord }) {
   useEffect(() => {
     fetchUsers();
   }, []);
+
+  useEffect(() => {
+    let active = true;
+    const refresh = () => getUserManagementPermissions()
+      .then(({ data }) => { if (active) setCanManageUsers(data?.manage === true); })
+      .catch(() => { if (active) setCanManageUsers(false); });
+    refresh();
+    window.addEventListener("focus", refresh);
+    return () => { active = false; window.removeEventListener("focus", refresh); };
+  }, [loggedInUser?.id, loggedInUser?._id]);
 
   useEffect(() => {
     if (notificationRecord?.type !== "user") return undefined;
@@ -104,6 +120,7 @@ function SalesTeam({ notificationRecord }) {
 
   // Add Member
   const handleAddMember = () => {
+    if (!canManageUsers) return;
     setSelectedUser(null);
     setShowForm(true);
     setError("");
@@ -111,6 +128,7 @@ function SalesTeam({ notificationRecord }) {
 
   // Create / Update Member
   const handleSubmitMember = async (formData) => {
+    if (!canManageUsers) return;
     try {
       setSaving(true);
       setError("");
@@ -134,12 +152,15 @@ function SalesTeam({ notificationRecord }) {
 
   // View Member
   const handleViewMember = (user) => {
+    setShowFullMember(false);
     setViewUser(user);
   };
 
   // Edit Member
   const handleEditMember = (user) => {
+    if (!canManageUsers) return;
     setViewUser(null);
+    setShowFullMember(false);
     setSelectedUser(user);
     setShowForm(true);
     setError("");
@@ -147,6 +168,7 @@ function SalesTeam({ notificationRecord }) {
 
   // Toggle Active / Inactive Status
   const handleToggleStatus = async (user) => {
+    if (!canManageUsers) return;
     const loggedInId = loggedInUser?.id || loggedInUser?._id;
 
     if (user._id === loggedInId) {
@@ -178,7 +200,7 @@ function SalesTeam({ notificationRecord }) {
 
   // Delete Member
   const handleDeleteMember = async () => {
-    if (!deleteUserData) return;
+    if (!deleteUserData || !canManageUsers) return;
 
     try {
       setDeleting(true);
@@ -209,17 +231,17 @@ function SalesTeam({ notificationRecord }) {
 
   return (
     <div className="space-y-4">
-      {!showForm && !viewUser && (
-        <SalesTeamHeader onAddMember={handleAddMember} />
+      {!showForm && (!viewUser || (loggedInUser?.role === "Admin" && !showFullMember)) && (
+        <SalesTeamHeader onAddMember={canManageUsers ? handleAddMember : undefined} />
       )}
 
       {error && (
         <div className="rounded-lg border border-[#E4E0D8] bg-white px-4 py-3 text-sm text-[#252525]">
-          {error}
+          {t("teamUi.messages", { returnObjects: true })[error] || error}
         </div>
       )}
 
-      {!showForm && !viewUser && (
+      {!showForm && (!viewUser || (loggedInUser?.role === "Admin" && !showFullMember)) && (
         <>
           {/* Compact Summary Cards */}
           <div className="grid grid-cols-2 md:grid-cols-4 gap-2.5">
@@ -233,7 +255,7 @@ function SalesTeam({ notificationRecord }) {
                 </h3>
 
                 <p className="text-xs text-[#858078] mt-1">
-                  {card.title}
+                  {t(`teamUi.${card.title}`)}
                 </p>
               </div>
             ))}
@@ -255,7 +277,7 @@ function SalesTeam({ notificationRecord }) {
                         : "bg-white border-[#E4E0D8] text-[#858078] hover:bg-[#FAF9F6]"
                     }`}
                   >
-                    {role === "All" ? "All" : role}
+                    {role === "All" ? t("teamUi.All") : t(`roles.${role}`, { defaultValue: role })}
                   </button>
                 ))}
               </div>
@@ -266,7 +288,7 @@ function SalesTeam({ notificationRecord }) {
                   type="text"
                   value={searchTerm}
                   onChange={(e) => setSearchTerm(e.target.value)}
-                  placeholder="Search team members..."
+                  placeholder={t("teamUi.search")}
                   className="w-full sm:w-52 px-3 py-2 text-xs text-[#252525] bg-white border border-[#E4E0D8] rounded-lg outline-none focus:border-[#B99550]"
                 />
 
@@ -275,9 +297,9 @@ function SalesTeam({ notificationRecord }) {
                   onChange={(e) => setStatusFilter(e.target.value)}
                   className="w-full sm:w-36 px-3 py-2 text-xs text-[#555149] bg-white border border-[#E4E0D8] rounded-lg outline-none focus:border-[#B99550]"
                 >
-                  <option value="All">All Status</option>
-                  <option value="Active">Active</option>
-                  <option value="Inactive">Inactive</option>
+                  <option value="All">{t("teamUi.All Status")}</option>
+                  <option value="Active">{t("teamUi.Active")}</option>
+                  <option value="Inactive">{t("teamUi.Inactive")}</option>
                 </select>
 
                 <button
@@ -289,14 +311,14 @@ function SalesTeam({ notificationRecord }) {
                   }}
                   className="px-3 py-2 text-xs font-medium text-[#80683D] border border-[#E4E0D8] rounded-lg hover:bg-[#FAF9F6] whitespace-nowrap"
                 >
-                  Clear
+                  {t("common.clear")}
                 </button>
               </div>
             </div>
 
             <div className="mt-2.5 pt-2 border-t border-[#E4E0D8]">
               <p className="text-xs text-[#858078]">
-                Showing {filteredUsers.length} of {users.length} team members
+                {t("teamUi.showing", { shown: filteredUsers.length, total: users.length })}
               </p>
             </div>
           </div>
@@ -304,24 +326,25 @@ function SalesTeam({ notificationRecord }) {
           {/* Team Members Table */}
           {loading ? (
             <div className="rounded-lg border border-[#E4E0D8] bg-white p-6 text-center text-sm text-[#858078]">
-              Loading team members...
+              {t("teamUi.loadingTeam")}
             </div>
           ) : (
             <SalesTeamTable
               users={filteredUsers}
               onView={handleViewMember}
-              onEdit={handleEditMember}
-              onDelete={setDeleteUserData}
-              onToggleStatus={handleToggleStatus}
+              onEdit={canManageUsers ? handleEditMember : undefined}
+              onDelete={canManageUsers ? setDeleteUserData : undefined}
+              onToggleStatus={canManageUsers ? handleToggleStatus : undefined}
               updatingStatusId={updatingStatusId}
               loggedInUserId={loggedInUser?.id || loggedInUser?._id}
               teamLeaderRowNavigation={loggedInUser?.role === "Team Leader"}
+              adminRowNavigation={loggedInUser?.role === "Admin"}
             />
           )}
         </>
       )}
 
-      {showForm && (
+      {showForm && canManageUsers && (
         <SalesTeamForm
           users={users}
           key={selectedUser?._id || "new-member"}
@@ -337,24 +360,36 @@ function SalesTeam({ notificationRecord }) {
         />
       )}
 
+      {viewUser && loggedInUser?.role === "Admin" && !showFullMember && <AdminMemberDrawer
+        key={viewUser._id}
+        userId={viewUser._id}
+        users={users}
+        onClose={() => setViewUser(null)}
+        onView={(member) => { setViewUser(member); setShowFullMember(true); }}
+        onEdit={canManageUsers ? handleEditMember : undefined}
+        onDelete={canManageUsers ? (member) => { setViewUser(null); setDeleteUserData(member); } : undefined}
+      />}
+
       {viewUser && loggedInUser?.role === "Team Leader" && viewUser.role === "Sales Executive" ? (
-        <TeamLeaderMemberView user={viewUser} viewer={loggedInUser} onClose={() => setViewUser(null)} onEdit={handleEditMember} />
-      ) : viewUser && (
+        <TeamLeaderMemberView user={viewUser} viewer={loggedInUser} onClose={() => setViewUser(null)} onEdit={canManageUsers ? handleEditMember : undefined} />
+      ) : viewUser && (loggedInUser?.role !== "Admin" || showFullMember) && (
         <SalesTeamView
           user={viewUser}
           onClose={() => setViewUser(null)}
-          onEdit={handleEditMember}
+          onEdit={canManageUsers ? handleEditMember : undefined}
         />
       )}
 
-      {deleteUserData && (
+      {deleteUserData && canManageUsers && (
         <ConfirmDeleteModal
           item={deleteUserData}
-          title="Delete Team Member?"
-          description="Are you sure you want to delete this team member? This action cannot be undone."
+          title={t("teamUi.Delete Team Member?")}
+          description={t("teamUi.deleteDescription")}
           itemName={deleteUserData.name}
           itemId={deleteUserData.email}
-          confirmText="Delete Member"
+          confirmText={t("teamUi.Delete Member")}
+          cancelText={t("common.cancel")}
+          loadingText={t("common.deleting")}
           onConfirm={handleDeleteMember}
           onCancel={() => setDeleteUserData(null)}
           loading={deleting}

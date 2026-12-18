@@ -1,12 +1,14 @@
 
 import PageHeader from "../../layouts/PageHeader";
+import { useTranslation } from "react-i18next";
 
 function SalesTeamHeader({ onAddMember }) {
+  const { t } = useTranslation();
   return (
     <PageHeader
-      title="Sales Team Management"
-      description="Manage and track your team members."
-      buttonText="Add Team Member"
+      title={t("teamUi.Sales Team Management")}
+      description={t("teamUi.headerDescription")}
+      buttonText={onAddMember ? t("teamUi.Add Team Member") : undefined}
       onButtonClick={onAddMember}
     />
   );

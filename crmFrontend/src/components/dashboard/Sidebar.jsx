@@ -10,18 +10,33 @@ import {
   BarChart3,
   ChevronDown,
 } from "lucide-react";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import brandLogo from "../../assets/italian-bagga-transparent.png";
+import { getUserManagementPermissions } from "../../services/userService";
 
 function Sidebar({
   activePage = "Leads",
   onNavigate,
   user,
+  viewAccess,
+  followUpAccess,
+  canImport,
 }) {
   const { t } = useTranslation();
   const isSalesExecutive = user?.role === "Sales Executive";
+  const dashboardRole = viewAccess?.role || user?.role;
   const [reportsOpen, setReportsOpen] = useState(false);
+  const [canManageUsers, setCanManageUsers] = useState(false);
+
+  useEffect(() => {
+    if (!isSalesExecutive) return undefined;
+    let active = true;
+    const refresh = () => getUserManagementPermissions().then(({ data }) => { if (active) setCanManageUsers(data?.manage === true); }).catch(() => { if (active) setCanManageUsers(false); });
+    refresh();
+    window.addEventListener("focus", refresh);
+    return () => { active = false; window.removeEventListener("focus", refresh); };
+  }, [isSalesExecutive, user?.id, user?._id]);
 
   const salesItems = isSalesExecutive
     ? [
@@ -31,6 +46,8 @@ function Sidebar({
           page: "Leads",
           icon: Users,
         },
+        ...(canImport ? [{ name: "Import Leads", labelKey: "common.importLeads", page: "Import Leads", icon: Upload }] : []),
+        ...(canManageUsers ? [{ name: "Sales Team", labelKey: "common.salesTeam", page: "Sales Team", icon: Users }] : []),
       ]
     : [
         {
@@ -39,12 +56,12 @@ function Sidebar({
           page: "Leads",
           icon: Users,
         },
-        {
+        ...(canImport ? [{
           name: "Import Leads",
           labelKey: "common.importLeads",
           page: "Import Leads",
           icon: Upload,
-        },
+        }] : []),
         {
           name: "Sales Team",
           labelKey: "common.salesTeam",
@@ -69,12 +86,6 @@ function Sidebar({
         },
       ]
     : [
-        {
-          name: "Dashboard",
-          labelKey: "common.dashboard",
-          page: ["Admin", "Team Leader"].includes(user?.role) ? "Dashboard" : undefined,
-          icon: LayoutDashboard,
-        },
         {
           name: "Follow-ups",
           labelKey: "navigation.followUps",
@@ -139,7 +150,7 @@ function Sidebar({
         </p>
 
         <div className="space-y-1">
-          {(isSalesExecutive || user?.role === "Admin") && renderMenuItem({
+          {viewAccess?.dashboard && ["Sales Executive", "Admin"].includes(dashboardRole) && renderMenuItem({
             name: "Dashboard",
             labelKey: "common.dashboard",
             page: "Dashboard",
@@ -149,7 +160,7 @@ function Sidebar({
           {salesItems.map((item) => renderMenuItem(item))}
           {user?.role === "Admin" && renderMenuItem({
             name: "Role & Permissions",
-            labelKey: "Role & Permissions",
+            labelKey: "navigation.rolePermissions",
             icon: ShieldCheck,
           })}
         </div>
@@ -168,10 +179,11 @@ function Sidebar({
             page: "Materials",
             icon: Package,
           })}
-          {comingNextItems.filter((item) => user?.role !== "Admin" || item.name !== "Dashboard").map((item) =>
+          {viewAccess?.dashboard && dashboardRole === "Team Leader" && renderMenuItem({ name: "Dashboard", labelKey: "common.dashboard", page: "Dashboard", icon: LayoutDashboard })}
+          {comingNextItems.filter((item) => item.name !== "Follow-ups" || followUpAccess?.view || followUpAccess?.create).map((item) =>
             renderMenuItem(item, !item.page)
           )}
-          {["Admin", "Team Leader", "Sales Executive"].includes(user?.role) && <>
+          {viewAccess?.reports && ["Admin", "Team Leader", "Sales Executive"].includes(user?.role) && <>
             <button type="button" aria-expanded={reportsOpen} aria-controls="reports-menu" onClick={() => setReportsOpen((open) => !open)} className="w-full flex items-center gap-3 px-3 py-3 rounded-lg text-[14px] font-medium text-[#D0CEC9] hover:bg-[#252421] hover:text-white">
               <BarChart3 size={18} strokeWidth={1.8} /><span className="flex-1 text-left">{t("reports.menu")}</span><ChevronDown size={16} className={reportsOpen ? "rotate-180" : ""} />
             </button>

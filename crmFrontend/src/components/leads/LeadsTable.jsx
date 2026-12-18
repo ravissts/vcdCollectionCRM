@@ -5,12 +5,17 @@ function LeadsTable({
   onView,
   onEdit,
   onDelete,
+  canEditLead,
+  canDeleteLead,
   selection,
+  isSalesExecutive = false,
+  isTeamMember = isSalesExecutive,
 }) {
   const { t, i18n } = useTranslation();
   const locale = leadLocale(i18n);
   const number = new Intl.NumberFormat(locale, { maximumFractionDigits: 20 });
-  const allSelected = leads.length > 0 && selection?.count === leads.length;
+  const selectableLeads = selection ? leads.filter((lead) => !selection.canSelect || selection.canSelect(lead)) : [];
+  const allSelected = selectableLeads.length > 0 && selection?.count === selectableLeads.length;
   const columns = [
     "leads.fields.leadNumber",
     "leads.fields.customer",
@@ -45,11 +50,11 @@ function LeadsTable({
                     type="checkbox"
                     aria-label={t("leads.selectAll")}
                     checked={allSelected}
-                    disabled={!leads.length}
+                    disabled={!selectableLeads.length}
                     ref={(checkbox) => {
                       if (checkbox) checkbox.indeterminate = selection.count > 0 && !allSelected;
                     }}
-                    onChange={(event) => selection.onChange(leads.map((lead) => lead._id), event.target.checked)}
+                    onChange={(event) => selection.onChange(selectableLeads.map((lead) => lead._id), event.target.checked)}
                     className="size-4 align-middle accent-[#A1844B]"
                   />
                 </th>
@@ -79,6 +84,7 @@ function LeadsTable({
                         type="checkbox"
                         aria-label={t("leads.selectRow", { lead: lead.leadNumber || lead.customerName })}
                         checked={selection.ids.has(lead._id)}
+                        disabled={selection.canSelect ? !selection.canSelect(lead) : false}
                         onChange={(event) => selection.onChange([lead._id], event.target.checked)}
                         className="size-4 align-middle accent-[#A1844B]"
                       />
@@ -97,7 +103,7 @@ function LeadsTable({
                   </td>
 
                   <td className="px-3 py-3 text-sm text-[#555149]">
-                    {lead.projectType || "-"}
+                    {leadValueLabel(t, "projectType", lead.projectType) || "-"}
                   </td>
 
                   <td className="px-3 py-3 text-sm text-[#555149]">
@@ -109,7 +115,7 @@ function LeadsTable({
                   </td>
 
                   <td className="px-3 py-3 text-sm text-[#555149]">
-                    {leadValueLabel(t, "leadStatus", lead.leadStatus) || "-"}
+                    {leadValueLabel(t, "leadStatus", isTeamMember && lead.leadStatus === "Assigned" ? "New" : lead.leadStatus) || "-"}
                   </td>
 
                   <td className="px-3 py-3">
@@ -122,7 +128,7 @@ function LeadsTable({
                         {t("common.view")}
                       </button>
 
-                      {onEdit && (
+                      {onEdit && (!canEditLead || canEditLead(lead)) && (
                         <button
                           type="button"
                           onClick={() => onEdit(lead)}
@@ -132,7 +138,7 @@ function LeadsTable({
                         </button>
                       )}
 
-                      {onDelete && (
+                      {onDelete && (!canDeleteLead || canDeleteLead(lead)) && (
                         <button
                           type="button"
                           onClick={() => onDelete(lead)}

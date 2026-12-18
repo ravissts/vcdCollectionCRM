@@ -1,4 +1,4 @@
-
+import { useTranslation } from "react-i18next";
 function SalesTeamTable({
   users = [],
   onView,
@@ -8,7 +8,9 @@ function SalesTeamTable({
   updatingStatusId,
   loggedInUserId,
   teamLeaderRowNavigation = false,
+  adminRowNavigation = false,
 }) {
+  const { t } = useTranslation();
   const columns = [
     "Employee Name",
     "Email",
@@ -24,11 +26,11 @@ function SalesTeamTable({
       {/* Compact Table Header */}
       <div className="px-4 py-2.5 border-b border-[#E4E0D8]">
         <h2 className="text-sm font-semibold text-[#252525]">
-          All Team Members
+          {t("teamUi.All Team Members")}
         </h2>
 
         <p className="text-xs text-[#858078] mt-0.5">
-          View and manage your sales team members.
+          {t("teamUi.tableDescription")}
         </p>
       </div>
 
@@ -42,7 +44,7 @@ function SalesTeamTable({
                   key={column}
                   className="px-3 py-2.5 text-[11px] font-semibold text-[#555149] whitespace-nowrap"
                 >
-                  {column}
+                  {column === "Actions" ? t("common.actions") : t(`teamUi.${column}`)}
                 </th>
               ))}
             </tr>
@@ -53,13 +55,13 @@ function SalesTeamTable({
               users.map((user) => {
                 const isCurrentUser = user._id === loggedInUserId;
                 const isUpdating = updatingStatusId === user._id;
-                const canOpenRow = teamLeaderRowNavigation && user.role === "Sales Executive";
+                const canOpenRow = adminRowNavigation || (teamLeaderRowNavigation && user.role === "Sales Executive");
 
                 return (
                   <tr
                     key={user._id}
                     tabIndex={canOpenRow ? 0 : undefined}
-                    aria-label={canOpenRow ? `View ${user.name || "Sales Executive"} details` : undefined}
+                    aria-label={canOpenRow ? t("teamUi.viewDetails", { name: user.name || t("roles.Sales Executive") }) : undefined}
                     onClick={canOpenRow ? () => onView?.(user) : undefined}
                     onKeyDown={canOpenRow ? (event) => {
                       if (event.target === event.currentTarget && (event.key === "Enter" || event.key === " ")) {
@@ -86,7 +88,7 @@ function SalesTeamTable({
                     </td>
 
                     <td className="px-3 py-2.5 text-xs text-[#555149] whitespace-nowrap">
-                      {user.role || "-"}
+                      {user.role ? t(`roles.${user.role}`, { defaultValue: user.role }) : "-"}
                     </td>
 
                     {/* Status Dropdown */}
@@ -95,11 +97,11 @@ function SalesTeamTable({
                         value={user.isActive ? "Active" : "Inactive"}
                         onChange={() => onToggleStatus?.(user)}
                         onClick={(event) => event.stopPropagation()}
-                        disabled={isCurrentUser || isUpdating}
+                        disabled={!onToggleStatus || isCurrentUser || isUpdating}
                         title={
                           isCurrentUser
-                            ? "You cannot change your own status"
-                            : "Change member status"
+                            ? t("teamUi.ownStatus")
+                            : t("teamUi.changeStatus")
                         }
                         className={`px-2 py-1 rounded-full text-[10px] font-medium border outline-none cursor-pointer ${
                           user.isActive
@@ -107,13 +109,13 @@ function SalesTeamTable({
                             : "bg-[#F3F0E7] text-[#858078] border-[#E4E0D8]"
                         } disabled:opacity-50 disabled:cursor-not-allowed`}
                       >
-                        <option value="Active">Active</option>
-                        <option value="Inactive">Inactive</option>
+                        <option value="Active">{t("teamUi.Active")}</option>
+                        <option value="Inactive">{t("teamUi.Inactive")}</option>
                       </select>
 
                       {isUpdating && (
                         <span className="ml-1 text-[10px] text-[#858078]">
-                          Updating...
+                          {t("teamUi.updating")}
                         </span>
                       )}
                     </td>
@@ -126,24 +128,24 @@ function SalesTeamTable({
                           onClick={(event) => { event.stopPropagation(); onView?.(user); }}
                           className="text-[#555149] hover:text-[#A1844B] font-medium"
                         >
-                          View
+                          {t("common.view")}
                         </button>
 
-                        <button
+                        {onEdit && <button
                           type="button"
                           onClick={(event) => { event.stopPropagation(); onEdit?.(user); }}
                           className="text-[#555149] hover:text-[#A1844B] font-medium"
                         >
-                          Edit
-                        </button>
+                          {t("common.edit")}
+                        </button>}
 
-                        <button
+                        {onDelete && <button
                           type="button"
                           onClick={(event) => { event.stopPropagation(); onDelete?.(user); }}
                           className="text-[#858078] hover:text-[#252525] font-medium"
                         >
-                          Delete
-                        </button>
+                          {t("common.delete")}
+                        </button>}
                       </div>
                     </td>
                   </tr>
@@ -155,7 +157,7 @@ function SalesTeamTable({
                   colSpan={columns.length}
                   className="px-3 py-8 text-center text-xs text-[#858078]"
                 >
-                  No team members found. Clear filters or add a new team member.
+                  {t("teamUi.empty")}
                 </td>
               </tr>
             )}

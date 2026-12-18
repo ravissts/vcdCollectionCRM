@@ -4,6 +4,9 @@ import { duplicateMemberMessage } from "../src/components/salesTeam/memberDuplic
 import { createServer } from "vite";
 import React from "react";
 import { renderToStaticMarkup } from "react-dom/server";
+import { readFile } from "node:fs/promises";
+import { createInstance } from "i18next";
+import { I18nextProvider } from "react-i18next";
 
 test("duplicates normalize email and mobile while excluding the edited member", () => {
   const users = [{ _id: "one", email: "Person@Example.com", mobile: "98765-43210" }, { _id: "two", email: "other@example.com" }];
@@ -17,10 +20,17 @@ test("edit displays an optional password field and create requires it", async ()
   const server = await createServer({ server: { middlewareMode: true }, appType: "custom", logLevel: "silent" });
   try {
     const { default: Form } = await server.ssrLoadModule("/src/components/salesTeam/SalesTeamForm.jsx");
-    const edit = renderToStaticMarkup(React.createElement(Form, { initialData: { _id: "one" } }));
-    const create = renderToStaticMarkup(React.createElement(Form));
+    const en = JSON.parse(await readFile(new URL("../src/locales/en/translation.json", import.meta.url), "utf8"));
+    const i18n = createInstance(); await i18n.init({ lng: "en", resources: { en: { translation: en } } });
+    const render = props => renderToStaticMarkup(React.createElement(I18nextProvider, { i18n }, React.createElement(Form, props)));
+    const edit = render({ initialData: { _id: "one" } });
+    const create = render({});
     assert.match(edit, /Leave blank to keep current password/);
     assert.doesNotMatch(edit.match(/<input[^>]*name="password"[^>]*>/)[0], /required/);
     assert.match(create.match(/<input[^>]*name="password"[^>]*>/)[0], /required/);
+    const mobile = create.match(/<input[^>]*name="mobile"[^>]*>/)[0];
+    assert.match(mobile, /pattern="\[0-9\]\{10\}"/);
+    assert.match(mobile, /inputMode="numeric"/);
+    assert.match(create.match(/<input[^>]*name="email"[^>]*>/)[0], /type="email"/);
   } finally { await server.close(); }
 });

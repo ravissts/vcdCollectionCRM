@@ -2,6 +2,8 @@ import api from "./api";
 
 const endpoint = "/leads/import";
 
+export const getLeadImportPermission = () => api(`${endpoint}/permission`);
+
 export const uploadLeadWorkbook = (file) => {
   const body = new FormData();
   const mimeType = /\.xls$/i.test(file.name)

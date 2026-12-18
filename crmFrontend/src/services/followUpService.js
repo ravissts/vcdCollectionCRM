@@ -1,6 +1,8 @@
 
 import api from "./api";
 
+export const getFollowUpPermissions = () => api("/follow-ups/management-permissions");
+
 // Get all follow-ups
 export const getAllFollowUps = async () => {
   return await api("/follow-ups");

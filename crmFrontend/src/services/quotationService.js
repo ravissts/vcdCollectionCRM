@@ -1,5 +1,7 @@
 import api from "./api";
 
+export const getQuotationPermissions = () => api("/quotations/management-permissions");
+
 export const getAllQuotations = (signal) => api("/quotations", { signal });
 export const getQuotationById = (id, signal) => api(`/quotations/${id}`, { signal });
 export const createQuotation = (data) => api("/quotations", { method: "POST", body: JSON.stringify(data) });

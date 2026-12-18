@@ -1,9 +1,12 @@
 import { useTranslation } from "react-i18next";
-import { leadDate, leadErrorLabel, leadFieldLabel, leadLocale, leadValueLabel } from "./leadDisplay";
+import { leadDate, leadErrorLabel, leadFieldLabel, leadLocale, leadRequirementDescription, leadValueLabel } from "./leadDisplay";
 import { useEffect, useRef, useState } from "react";
 import { X } from "lucide-react";
 import { getDrawerAssignees, getLeadActivities, getLeadWorkspaceHistory } from "../../services/leadService";
 import LeadFollowUps from "./LeadFollowUps";
+import { activityTitle, activityDescription } from "./activityTranslations";
+import { drawerAssignmentAccess } from "./assignmentPermissions";
+import { getFollowUpPermissions } from "../../services/followUpService";
 import LeadRequirementsForm, { LeadRequirementsReadOnly } from "./LeadRequirementsForm";
 import { standardStatuses, displayStatus, editableDisplayStatus, isSalesStatusLocked } from "./leadStatusRules";
 
@@ -23,6 +26,8 @@ function LeadOverview({
   lead,
   saving,
   canEdit,
+  canAddNotes,
+  canAssign,
   canEditStatus,
   canFollowUp,
   statusLocked,
@@ -31,6 +36,7 @@ function LeadOverview({
   assignees,
   assigneeError,
   onRetryAssignees,
+  showAssignedAsNew,
 }) {
   const { t, i18n } = useTranslation();
   const locale = leadLocale(i18n);
@@ -68,13 +74,13 @@ function LeadOverview({
             : "",
         ],
         ["leads.fields.expectedStartDate", leadDate(lead.expectedStartDate, locale)],
-        ["leads.fields.requirementDescription", lead.requirementDescription],
+        ["leads.fields.requirementDescription", leadRequirementDescription(lead, i18n)],
       ],
     ],
     [
       "leads.sections.lead",
       [
-        ["leads.fields.leadSource", lead.leadSource],
+        ["leads.fields.leadSource", lead.leadSource ? t(`leadForm.sources.${lead.leadSource}`, { defaultValue: lead.leadSource }) : lead.leadSource],
         ["leads.fields.leadPriority", leadValueLabel(t, "leadPriority", lead.leadPriority)],
         ["leads.fields.enquiryDate", leadDate(lead.enquiryDate, locale)],
         ["leads.fields.remarks", lead.remarks],
@@ -85,9 +91,9 @@ function LeadOverview({
   return (
     <div className="space-y-5">
       <div className="grid gap-3 rounded-lg border border-[#E4E0D8] bg-[#FAF9F6] p-3 sm:grid-cols-2">
-        {canEditStatus ? (
+        {canEditStatus || canAssign ? (
           <>
-            <label className="block text-xs font-medium text-[#555149]">
+            {canEditStatus ? <label className="block text-xs font-medium text-[#555149]">
               {t("leads.fields.leadStatus")}
               <select
                 name="leadStatus"
@@ -97,14 +103,14 @@ function LeadOverview({
                 onChange={(event) => updateDraft("leadStatus", event.target.value)}
               >
                 {!displayStatus(lead.leadStatus) && <option value="" disabled>{t("leadDrawer.selectStatus", { defaultValue: "Select a status" })}</option>}
-                {lead.leadStatus === "Assigned" && <option value="Assigned" disabled>{leadValueLabel(t, "leadStatus", "Assigned")}</option>}
+                {lead.leadStatus === "Assigned" && <option value="Assigned" disabled>{leadValueLabel(t, "leadStatus", showAssignedAsNew ? "New" : "Assigned")}</option>}
                 {(canFollowUp || lead.leadStatus === "Follow-up") && <option value="Follow-up" disabled={!canFollowUp}>{leadValueLabel(t, "leadStatus", "Follow-up")}</option>}
                 {standardStatuses.map((status) => (
                   <option key={status} value={status}>{leadValueLabel(t, "leadStatus", status)}</option>
                 ))}
               </select>
-            </label>
-            {canEdit ? <label className="block text-xs font-medium text-[#555149]">
+            </label> : <div><p className="text-xs font-medium text-[#555149]">{t("leads.fields.leadStatus")}</p><p className="mt-1 text-sm">{leadValueLabel(t, "leadStatus", lead.leadStatus) || "?"}</p></div>}
+            {canAssign ? <label className="block text-xs font-medium text-[#555149]">
               {t("leads.fields.assignedSalesPerson")}
               <select
                 name="assignedSalesPerson"
@@ -123,9 +129,9 @@ function LeadOverview({
                 ))}
               </select>
             </label> : <div><p className="text-xs font-medium text-[#555149]">{t("leads.fields.assignedSalesPerson")}</p><p className="mt-1 text-sm text-[#252525]">{lead.assignedSalesPerson?.name || "-"}</p></div>}
-            {statusLocked && <p className="text-xs text-[#858078] sm:col-span-2">{displayStatus(lead.leadStatus) ? "Final status is locked. An Admin or Team Leader can correct it." : `Existing status (${lead.leadStatus || "not set"}) needs correction by an Admin or Team Leader.`}</p>}
-            {!statusLocked && !displayStatus(lead.leadStatus) && <p className="text-xs text-[#858078] sm:col-span-2">Existing status ({lead.leadStatus || "not set"}) needs correction.</p>}
-            {canEdit && assigneeError && (
+            {statusLocked && <p className="text-xs text-[#858078] sm:col-span-2">{displayStatus(lead.leadStatus) ? t("leadDrawer.finalStatusLocked") : t("leadDrawer.statusNeedsAdmin", { status: lead.leadStatus || t("leadDrawer.notSet") })}</p>}
+            {!statusLocked && !displayStatus(lead.leadStatus) && <p className="text-xs text-[#858078] sm:col-span-2">{t("leadDrawer.statusNeedsCorrection", { status: lead.leadStatus || t("leadDrawer.notSet") })}</p>}
+            {canAssign && assigneeError && (
               <div className="flex items-center gap-2 text-xs sm:col-span-2">
                 <p role="alert" className="text-red-700">{leadErrorLabel(t, assigneeError)}</p>
                 <button
@@ -139,7 +145,7 @@ function LeadOverview({
             )}
           </>
         ) : [
-          ["leads.fields.leadStatus", leadValueLabel(t, "leadStatus", lead.leadStatus)],
+          ["leads.fields.leadStatus", leadValueLabel(t, "leadStatus", showAssignedAsNew && lead.leadStatus === "Assigned" ? "New" : lead.leadStatus)],
           ["leads.fields.assignedSalesPerson", lead.assignedSalesPerson?.name],
         ].map(([label, value]) => (
           <div key={label}>
@@ -174,7 +180,7 @@ function LeadOverview({
         </section>
       ))}
 
-      {canEdit && (
+      {(canEdit || canAddNotes) && (
         <section className="space-y-4 rounded-lg border border-[#E4E0D8] p-4">
           <div>
             <h3 className="text-sm font-semibold text-[#252525]">
@@ -186,7 +192,7 @@ function LeadOverview({
             </p>
           </div>
 
-          <label className="block text-xs font-medium text-[#555149]">
+          {canEdit && <label className="block text-xs font-medium text-[#555149]">
             {t("leads.fields.expectedStartDate")}
 
             <input
@@ -199,9 +205,9 @@ function LeadOverview({
                 updateDraft("expectedStartDate", event.target.value)
               }
             />
-          </label>
+          </label>}
 
-          <label className="block text-xs font-medium text-[#555149]">
+          {canAddNotes && <label className="block text-xs font-medium text-[#555149]">
             {t("leads.fields.remarks")}
 
             <textarea
@@ -215,7 +221,7 @@ function LeadOverview({
                 updateDraft("remarks", event.target.value)
               }
             />
-          </label>
+          </label>}
         </section>
       )}
     </div>
@@ -248,80 +254,9 @@ function activityTimestamp(value, locale) {
   if (value == null || Number.isNaN(timestamp.getTime())) return "\u2014";
   const day = new Intl.DateTimeFormat(locale, { day: "numeric", month: "short" }).format(timestamp);
   const time = new Intl.DateTimeFormat(locale, { hour: "numeric", minute: "2-digit" }).format(timestamp);
-  return locale === "ja-JP" ? day + " " + time : day + ", " + time;
+  return day + ", " + time;
 }
 
-
-function getActivityTitle(activity, t) {
-  const action = activity.action;
-  const changes = activity.changes || [];
-
-  // Requirement updates are currently recorded as LEAD_UPDATED
-  // by the existing Lead controller.
-  if (
-    action === "LEAD_UPDATED" &&
-    changes.some(({ field }) => field?.startsWith("requirements"))
-  ) {
-    return t("activity.actions.REQUIREMENT_UPDATED", {
-      defaultValue: "Requirement Updated",
-    });
-  }
-
-  // Give lead status changes a clearer title.
-  if (
-    action === "LEAD_UPDATED" &&
-    changes.some(({ field }) => field === "leadStatus")
-  ) {
-    return t("activity.actions.LEAD_STATUS_UPDATED", {
-      defaultValue: "Lead Status Updated",
-    });
-  }
-
-  const titles = {
-    LEAD_CREATED: "Lead Created",
-    LEAD_UPDATED: "Lead Updated",
-    LEAD_ASSIGNED: "Lead Assigned",
-    LEAD_DELETED: "Lead Deleted",
-    CUSTOMER_CONTACTED: "Customer Contacted",
-    REQUIREMENT_UPDATED: "Requirement Updated",
-    SITE_VISIT_SCHEDULED: "Site Visit Scheduled",
-    SITE_VISIT_COMPLETED: "Site Visit Completed",
-    SITE_VISIT_RESCHEDULED: "Site Visit Rescheduled",
-    ESTIMATE_ADDED: "Estimate Added",
-    ESTIMATE_UPDATED: "Estimate Updated",
-    QUOTATION_CREATED: "Quotation Created",
-    QUOTATION_UPDATED: "Quotation Updated",
-    TEAM_LEADER_REVIEWED: "Team Leader Reviewed",
-    QUOTE_APPROVED: "Quote Approved",
-    FOLLOW_UP_CREATED: "Follow-up Created",
-    FOLLOW_UP_UPDATED: "Follow-up Updated",
-    FOLLOW_UP_COMPLETED: "Follow-up Completed",
-    FOLLOW_UP_RESCHEDULED: "Follow-up Rescheduled",
-    LEAD_WON: "Lead Won",
-    LEAD_LOST: "Lead Lost",
-    LEAD_ON_HOLD: "Lead On Hold",
-  };
-
-  return t(`activity.actions.${action}`, {
-    defaultValue: titles[action] || action?.replaceAll("_", " ") || "Activity",
-  });
-}
-
-const activityDescriptionKeys = {
-  "Lead created successfully": "created",
-  "Lead information updated": "updated",
-  "Lead assigned to a different team member": "reassigned",
-  "Lead assigned at creation": "assignedAtCreation",
-  "Lead assigned through bulk assignment": "bulkAssigned",
-  "Lead status updated on assignment": "statusOnAssignment",
-  "Follow-up details updated": "followUpUpdated",
-  "Follow-up date or time rescheduled": "followUpRescheduled",
-};
-
-function activityDescription(activity, t) {
-  const key = activityDescriptionKeys[activity.description];
-  return key ? t(`activity.descriptions.${key}`, { defaultValue: activity.description }) : activity.description;
-}
 
 function LeadActivityHistory({ leadId, scopedActivities }) {
   const { t, i18n } = useTranslation();
@@ -402,7 +337,7 @@ function LeadActivityHistory({ leadId, scopedActivities }) {
 
           <div className="space-y-1">
             <p className="text-sm font-semibold leading-tight text-[#252525]">
-              {getActivityTitle(activity, t)}
+              {activityTitle(activity, t)}
             </p>
 
             <p className="text-xs text-[#716B60]">
@@ -464,24 +399,39 @@ function LeadView({
   onUpdateRequirements,
   user,
   teamData,
+  assignmentAccess,
+  managementAccess,
 }) {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const dialog = useRef(null);
   const assignedId = lead.assignedSalesPerson?._id ?? lead.assignedSalesPerson ?? "";
-  const canEdit = user?.role === "Admin" || (
-    user?.role === "Sales Executive" && Boolean(user.id) && assignedId === user.id
-  );
-  const canFollowUp = user?.role === "Sales Executive" && canEdit;
-  const canManageFollowUps = user?.role === "Admin" || canFollowUp;
-  const canViewFollowUps = Boolean(teamData) || canManageFollowUps || (user?.role === "Team Leader" && Boolean(user.id) && String(assignedId) === String(user.id));
-  const tabs = canViewFollowUps ? ["Overview", "Requirements", "Follow-up", "Activity"] : ["Overview", "Requirements", "Activity"];
+  const actorRole = managementAccess?.role || user?.role;
+  const ownLead = Boolean(user?.id) && String(assignedId) === String(user.id);
+  const canManageOwned = !teamData && (actorRole === "Admin" || ownLead);
+  const canEdit = canManageOwned && managementAccess?.update === true;
+  const canAddNotes = canManageOwned && managementAccess?.addNotes === true;
+  const canFollowUp = user?.role === "Sales Executive" && ownLead;
+  const [followUpAccess, setFollowUpAccess] = useState(null);
+  useEffect(() => {
+    let active = true;
+    const refresh = () => getFollowUpPermissions().then(({ data }) => { if (active) setFollowUpAccess(data); }).catch(() => { if (active) setFollowUpAccess(null); });
+    refresh(); window.addEventListener("focus", refresh);
+    return () => { active = false; window.removeEventListener("focus", refresh); };
+  }, [user?.id, user?._id]);
+  const followUpOwned = !teamData && (followUpAccess?.role === "Admin" || ownLead);
+  const canViewFollowUps = followUpAccess?.view === true || (followUpOwned && followUpAccess?.create === true);
+  const tabs = canViewFollowUps ? ["Overview", "Requirements", "Follow-up"] : ["Overview", "Requirements"];
+  if (managementAccess?.viewActivity) tabs.push("Activity");
   if (teamData) tabs.push("Quotations");
   if (user?.role === "Admin") tabs.push("History");
-  const canEditRequirements = canEdit;
-  const canEditStatus = !teamData && (canEdit || (user?.role === "Team Leader" && Boolean(user.id) && String(assignedId) === String(user.id)));
+  const [verifiedAssignmentScope, setVerifiedAssignmentScope] = useState(null);
+  const { canAssign, checkTeamScope } = drawerAssignmentAccess({ actorRole, actorId: user?.id, assignedId, leadId: lead._id, assignmentAccess, hasUpdate: Boolean(onUpdate), teamData: Boolean(teamData), verifiedScope: verifiedAssignmentScope });
+  const canEditRequirements = canManageOwned && managementAccess?.updateRequirements === true;
+  const canEditStatus = canManageOwned && managementAccess?.updateStatus === true;
   const statusLocked = user?.role === "Sales Executive" && isSalesStatusLocked(lead.leadStatus);
 
   const [tab, setTab] = useState("Overview");
+  useEffect(() => { if (tab === "Activity" && !managementAccess?.viewActivity) setTab("Overview"); }, [tab, managementAccess?.viewActivity]);
   const [saving, setSaving] = useState(false);
   const [feedback, setFeedback] = useState(null);
   const [assignees, setAssignees] = useState([]);
@@ -498,7 +448,7 @@ function LeadView({
     setHistoryError("");
     getLeadWorkspaceHistory(lead._id, controller.signal)
       .then(({ data }) => { if (!controller.signal.aborted) setWorkspaceHistory(data); })
-      .catch(() => { if (!controller.signal.aborted) setHistoryError("Unable to load assignment history."); });
+      .catch(() => { if (!controller.signal.aborted) setHistoryError("leadDrawer.historyError"); });
     return () => controller.abort();
   }, [user?.role, tab, lead._id]);
 
@@ -519,20 +469,25 @@ function LeadView({
   }, [assignedId, lead.leadStatus, lead.expectedStartDate, lead.remarks]);
 
   useEffect(() => {
-    if (!canEdit || tab !== "Overview") return;
+    if ((!canAssign && !checkTeamScope) || tab !== "Overview") return;
     const controller = new AbortController();
     setAssigneeError("");
     getDrawerAssignees(lead._id, controller.signal)
       .then(({ data }) => {
-        if (!controller.signal.aborted) setAssignees(data);
+        if (!Array.isArray(data)) throw new Error("Invalid assignee data");
+        if (!controller.signal.aborted) {
+          setAssignees(data);
+          if (checkTeamScope) setVerifiedAssignmentScope({ leadId: String(lead._id), assignedId: String(assignedId) });
+        }
       })
       .catch((error) => {
         if (!controller.signal.aborted) {
+          if (checkTeamScope) setVerifiedAssignmentScope(null);
           setAssigneeError({ message: error.message, fallback: "leads.errors.assignees" });
         }
       });
     return () => controller.abort();
-  }, [canEdit, lead._id, tab, assigneeAttempt]);
+  }, [canAssign, checkTeamScope, lead._id, assignedId, tab, assigneeAttempt]);
 
   useEffect(() => {
     const element = dialog.current;
@@ -548,19 +503,19 @@ function LeadView({
   }, []);
 
   const saveOverview = async () => {
-    if (!canEditStatus || saving) return;
+    if ((!canEditStatus && !canAssign && !canEdit && !canAddNotes) || saving) return;
 
     setSaving(true);
     setFeedback(null);
 
     try {
       await onUpdate(lead._id, {
-        ...(!statusLocked && overviewDraft.leadStatus && overviewDraft.leadStatus !== lead.leadStatus && { leadStatus: overviewDraft.leadStatus }),
-        ...(canEdit && overviewDraft.assignedSalesPerson !== assignedId && {
+        ...(canEditStatus && !statusLocked && overviewDraft.leadStatus && overviewDraft.leadStatus !== lead.leadStatus && { leadStatus: overviewDraft.leadStatus }),
+        ...(canAssign && overviewDraft.assignedSalesPerson !== assignedId && {
           assignedSalesPerson: overviewDraft.assignedSalesPerson,
         }),
-        ...(canEdit && { expectedStartDate: overviewDraft.expectedStartDate || null }),
-        ...(canEdit && overviewDraft.remarks.trim() && { remarks: overviewDraft.remarks.trim() }),
+        ...(canEdit && overviewDraft.expectedStartDate !== formatDateInput(lead.expectedStartDate) && { expectedStartDate: overviewDraft.expectedStartDate || null }),
+        ...(canAddNotes && overviewDraft.remarks.trim() && { remarks: overviewDraft.remarks.trim() }),
       });
       setOverviewDraft((current) => ({ ...current, remarks: "" }));
       setFeedback({ key: "leadDrawer.updated" });
@@ -630,7 +585,7 @@ function LeadView({
       <div className="flex h-full flex-col">
         <header className="flex shrink-0 items-start justify-between gap-4 border-b border-[#E4E0D8] px-4 py-4 sm:px-5">
           <div className="min-w-0">
-            {teamData && <button type="button" onClick={onClose} className="mb-2 text-sm text-[#80683D] hover:underline">← Back to assigned leads</button>}
+            {teamData && <button type="button" onClick={onClose} className="mb-2 text-sm text-[#80683D] hover:underline">{t("leadDrawer.backAssigned")}</button>}
             <p className="text-xs font-semibold text-[#80683D]">
               {lead.leadNumber || t("leadDrawer.details")}
             </p>
@@ -691,6 +646,8 @@ function LeadView({
               lead={lead}
               saving={saving}
               canEdit={canEdit}
+              canAddNotes={canAddNotes}
+              canAssign={canAssign}
               canEditStatus={canEditStatus}
               canFollowUp={canFollowUp}
               statusLocked={statusLocked}
@@ -699,6 +656,7 @@ function LeadView({
               assignees={assignees}
               assigneeError={assigneeError}
               onRetryAssignees={() => setAssigneeAttempt((attempt) => attempt + 1)}
+              showAssignedAsNew={["Sales Executive", "Team Leader"].includes(user?.role)}
             />
           </section>
 
@@ -721,43 +679,43 @@ function LeadView({
           </section>
 
           {canViewFollowUps && <section id="lead-panel-Follow-up" role="tabpanel" aria-labelledby="lead-tab-Follow-up" hidden={tab !== "Follow-up"}>
-            {tab === "Follow-up" && <LeadFollowUps lead={lead} user={user} canManage={teamData ? false : canManageFollowUps} scopedItems={teamData?.followUps} />}
+            {tab === "Follow-up" && <LeadFollowUps lead={lead} user={{ ...user, role: followUpAccess?.role || user?.role }} access={followUpAccess} canManage={followUpOwned} scopedItems={teamData?.followUps} />}
           </section>}
 
-          <section
+          {managementAccess?.viewActivity && <section
             id="lead-panel-Activity"
             role="tabpanel"
             aria-labelledby="lead-tab-Activity"
             hidden={tab !== "Activity"}
           >
             {tab === "Activity" && <LeadActivityHistory leadId={lead._id} scopedActivities={teamData?.activities} />}
-          </section>
+          </section>}
 
           {teamData && <section id="lead-panel-Quotations" role="tabpanel" aria-labelledby="lead-tab-Quotations" hidden={tab !== "Quotations"}>
             {teamData.quotations.length ? <ul className="space-y-4">{teamData.quotations.map((quotation) => <li key={quotation._id} className="rounded-lg border border-[#E4E0D8] p-4 text-sm">
-              <p className="font-semibold">{quotation.quotationId || "Quotation"} · {quotation.approvalStatus || "Pending"}</p>
-              <p className="mt-2">Total: {quotation.totalEstimatedCost ?? "—"}</p>
-              <dl className="mt-2 grid grid-cols-2 gap-2">{[["Project", quotation.projectType], ["Requirement", quotation.requirement], ["Estimated area", quotation.estimatedArea], ["Subtotal", quotation.subtotal], ["Discount", quotation.discountAmount], ["GST", quotation.totalGst], ["Additional charges", quotation.additionalCharges]].map(([label, value]) => <div key={label}><dt className="text-[#858078]">{label}</dt><dd className="whitespace-pre-wrap">{value ?? "—"}</dd></div>)}</dl>
-              {quotation.salespersonRemarks && <p className="mt-2 whitespace-pre-wrap">Remarks: {quotation.salespersonRemarks}</p>}
-              {quotation.rejectionReason && <p className="mt-2 whitespace-pre-wrap">Rejection reason: {quotation.rejectionReason}</p>}
-              {!!quotation.items?.length && <div className="mt-3 overflow-x-auto"><table className="w-full min-w-[500px] text-left"><thead><tr>{["Material", "Quantity", "Rate", "Amount", "GST"].map(label => <th key={label} className="pr-3 py-1">{label}</th>)}</tr></thead><tbody>{quotation.items.map((item, index) => <tr key={item._id || index}>{[item.materialName, `${item.quantity ?? "—"} ${item.unitOfMeasurement || ""}`, item.estimatedRate, item.estimatedAmount, item.gstAmount].map((value, cell) => <td key={cell} className="pr-3 py-1">{value ?? "—"}</td>)}</tr>)}</tbody></table></div>}
-              {!!quotation.approvalHistory?.length && <div className="mt-3"><p className="font-medium">Approval history</p><ul className="mt-1">{quotation.approvalHistory.map((entry, index) => <li key={index}>{entry.approverName || "—"} · {entry.approvedAt ? new Date(entry.approvedAt).toLocaleString() : "—"}</li>)}</ul></div>}
-            </li>)}</ul> : <p className="text-sm text-[#858078]">No quotations for this assignment.</p>}
+              <p className="font-semibold">{quotation.quotationId || t("leadDrawer.quotation")} · {t(`leadDrawer.quotationStatus.${quotation.approvalStatus || "Pending"}`, { defaultValue: quotation.approvalStatus || "Pending" })}</p>
+              <p className="mt-2">{t("leadDrawer.quoteFields.total")}: {quotation.totalEstimatedCost ?? "—"}</p>
+              <dl className="mt-2 grid grid-cols-2 gap-2">{[["project", quotation.projectType], ["requirement", quotation.requirement], ["area", quotation.estimatedArea], ["subtotal", quotation.subtotal], ["discount", quotation.discountAmount], ["gst", quotation.totalGst], ["charges", quotation.additionalCharges]].map(([label, value]) => <div key={label}><dt className="text-[#858078]">{t(`leadDrawer.quoteFields.${label}`)}</dt><dd className="whitespace-pre-wrap">{value ?? "—"}</dd></div>)}</dl>
+              {quotation.salespersonRemarks && <p className="mt-2 whitespace-pre-wrap">{t("leadDrawer.remarksLabel")}: {quotation.salespersonRemarks}</p>}
+              {quotation.rejectionReason && <p className="mt-2 whitespace-pre-wrap">{t("leadDrawer.rejectionReason")}: {quotation.rejectionReason}</p>}
+              {!!quotation.items?.length && <div className="mt-3 overflow-x-auto"><table className="w-full min-w-[500px] text-left"><thead><tr>{["material", "quantity", "rate", "amount", "gst"].map(label => <th key={label} className="pr-3 py-1">{t(`leadDrawer.quoteFields.${label}`)}</th>)}</tr></thead><tbody>{quotation.items.map((item, index) => <tr key={item._id || index}>{[item.materialName, `${item.quantity ?? "—"} ${item.unitOfMeasurement || ""}`, item.estimatedRate, item.estimatedAmount, item.gstAmount].map((value, cell) => <td key={cell} className="pr-3 py-1">{value ?? "—"}</td>)}</tr>)}</tbody></table></div>}
+              {!!quotation.approvalHistory?.length && <div className="mt-3"><p className="font-medium">{t("leadDrawer.approvalHistory")}</p><ul className="mt-1">{quotation.approvalHistory.map((entry, index) => <li key={index}>{entry.approverName || "—"} · {entry.approvedAt ? new Date(entry.approvedAt).toLocaleString(i18n.resolvedLanguage || "en") : "—"}</li>)}</ul></div>}
+            </li>)}</ul> : <p className="text-sm text-[#858078]">{t("leadDrawer.noQuotations")}</p>}
           </section>}
 
           {user?.role === "Admin" && <section id="lead-panel-History" role="tabpanel" aria-labelledby="lead-tab-History" hidden={tab !== "History"}>
-            {historyError && <p role="alert">{historyError}</p>}
-            {!historyError && workspaceHistory.length === 0 && <p>No previous assignments.</p>}
+            {historyError && <p role="alert">{t(historyError)}</p>}
+            {!historyError && workspaceHistory.length === 0 && <p>{t("leadDrawer.noPreviousAssignments")}</p>}
             {workspaceHistory.map((entry) => <details key={entry._id} className="mb-4 rounded-lg border border-[#E4E0D8] p-4">
-              <summary>Previous assignment · {new Date(entry.createdAt).toLocaleString()}</summary>
-              <p className="mt-3 whitespace-pre-wrap"><strong>Remarks:</strong> {entry.snapshot?.remarks || "—"}</p>
-              <p className="mt-3 whitespace-pre-wrap"><strong>Requirement description:</strong> {entry.snapshot?.requirementDescription || "—"}</p>
+              <summary>{t("leadDrawer.previousAssignment")} · {new Date(entry.createdAt).toLocaleString(i18n.resolvedLanguage || "en")}</summary>
+              <p className="mt-3 whitespace-pre-wrap"><strong>{t("leadDrawer.remarksLabel")}:</strong> {entry.snapshot?.remarks || "—"}</p>
+              <p className="mt-3 whitespace-pre-wrap"><strong>{t("leadDrawer.requirementLabel")}:</strong> {entry.snapshot?.requirementDescription || "—"}</p>
               <LeadRequirementsReadOnly lead={entry.snapshot || {}} />
             </details>)}
           </section>}
         </div>
 
-        {tab === "Overview" && canEditStatus && (
+        {tab === "Overview" && (canEditStatus || canAssign || canEdit || canAddNotes) && (
           <footer className="flex shrink-0 flex-wrap items-center justify-end gap-3 border-t border-[#E4E0D8] bg-[#FAF9F6] px-4 py-3 sm:px-5">
             {feedback && (
               <p

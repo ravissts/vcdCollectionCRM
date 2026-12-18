@@ -528,7 +528,7 @@ exports.deleteSubcategory = async (req, res) => {
 // Explicit, repeatable admin operation for subcategories created before defaults existed.
 exports.backfillMeasurementConfigurations = async (req, res) => {
   try {
-    if (!isAdmin(req, res)) return;
+    if (!req.settingsManage && !isAdmin(req, res)) return;
     let created = 0;
     let skipped = 0;
     const subcategories = MaterialSubcategory.find().populate("categoryId", "categoryName").cursor();
@@ -546,7 +546,7 @@ exports.backfillMeasurementConfigurations = async (req, res) => {
 
 exports.saveMeasurementConfiguration = async (req, res) => {
   try {
-    if (!isAdmin(req, res)) return;
+    if (!req.settingsManage && !isAdmin(req, res)) return;
 
     const {
       measurementType,

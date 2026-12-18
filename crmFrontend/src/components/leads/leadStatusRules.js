@@ -3,3 +3,4 @@ const legacyWorkingStatuses = new Set(["New", "Assigned", "Contacted", "Interest
 export const displayStatus = (status) => status === "Converted" ? "Won" : legacyWorkingStatuses.has(status) ? "Pending" : standardStatuses.includes(status) ? status : "";
 export const editableDisplayStatus = (status) => ["Assigned", "Follow-up"].includes(status) ? status : displayStatus(status);
 export const isSalesStatusLocked = (status) => !displayStatus(status) || ["Won", "Lost", "Closed"].includes(displayStatus(status));
+export const isTeamMemberNewStatus = (status) => status === "New" || status === "Assigned";

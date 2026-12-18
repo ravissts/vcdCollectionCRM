@@ -1,13 +1,15 @@
-﻿const { test } = require("node:test");
+const { test } = require("node:test");
 const assert = require("node:assert/strict");
 const mongoose = require("mongoose");
 const Lead = require("../src/models/Lead");
+const Role = require("../src/models/Role");
 const LeadActivity = require("../src/models/LeadActivity");
 const events = require("../src/services/notificationEvents");
 const controller = require("../src/controllers/leadController");
 const response = () => ({ status(code) { this.code = code; return this; }, json(body) { this.body = body; return this; } });
 
-test("create rejects non-10-digit mobile numbers before saving", async () => {
+test("create rejects non-10-digit mobile numbers before saving", async (t) => {
+  t.mock.method(Role, "findOne", () => ({ lean: async () => ({ permissions: { "leads:create": true } }) }));
   for (const mobileNumber of ["123456789", "12345678901", "12345a7890", "+919876543210", "98765-43210", " 9876543210", 9876543210]) {
     const res = response(); await controller.createLead({ user: { role: "Admin" }, body: { customerName: "Customer", mobileNumber } }, res);
     assert.equal(res.code, 400); assert.match(res.body.message, /exactly 10 digits/);
@@ -23,10 +25,10 @@ test("edit rejects malformed numbers and accepts a valid 10-digit number", async
   t.mock.method(Lead, "findOneAndUpdate", async (filter, update) => { writes++; return { ...previous, ...update.$set, populate: async function () { return this; } }; });
   t.mock.method(LeadActivity, "create", async () => [{ _id: new mongoose.Types.ObjectId() }]);
   for (const mobileNumber of ["123", "12345678901", "98765x3210", "+919876543210", null]) {
-    const res = response(); await controller.updateLead({ user: { role: "Admin", id: actor }, params: { id: String(id) }, body: { mobileNumber } }, res);
+    const res = response(); await controller.updateLead({ user: { role: "Admin", id: actor }, params: { id: String(id) }, managementAccess: { update: true }, body: { mobileNumber } }, res);
     assert.equal(res.code, 400); assert.match(res.body.message, /exactly 10 digits/);
   }
   assert.equal(writes, 0);
-  const res = response(); await controller.updateLead({ user: { role: "Admin", id: actor }, params: { id: String(id) }, body: { mobileNumber: "0123456789" } }, res);
+  const res = response(); await controller.updateLead({ user: { role: "Admin", id: actor }, params: { id: String(id) }, managementAccess: { update: true }, body: { mobileNumber: "0123456789" } }, res);
   assert.equal(res.code, 200); assert.equal(res.body.data.mobileNumber, "0123456789"); assert.equal(writes, 1);
 });

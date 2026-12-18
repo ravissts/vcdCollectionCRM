@@ -1,11 +1,13 @@
-export function duplicateLeadMessage(leads, data) {
+export function duplicateLeadFields(leads, data) {
   const mobile = String(data.mobileNumber || "").trim();
   const email = String(data.emailAddress || "").trim().toLowerCase();
-  if (mobile && leads.some((lead) => String(lead.mobileNumber || "").trim() === mobile)) {
-    return "Mobile number already exists";
-  }
-  if (email && leads.some((lead) => String(lead.emailAddress || "").trim().toLowerCase() === email)) {
-    return "Email address already exists";
-  }
-  return "";
+  return {
+    mobileNumber: Boolean(mobile && leads.some((lead) => String(lead.mobileNumber || "").trim() === mobile)),
+    emailAddress: Boolean(email && leads.some((lead) => String(lead.emailAddress || "").trim().toLowerCase() === email)),
+  };
+}
+
+export function duplicateLeadMessage(leads, data) {
+  const duplicates = duplicateLeadFields(leads, data);
+  return duplicates.mobileNumber ? "Mobile number already exists" : duplicates.emailAddress ? "Email address already exists" : "";
 }

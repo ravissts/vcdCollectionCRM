@@ -24,3 +24,11 @@ test("assigned status remains visible in the editor without becoming a manual ch
   assert.equal(standardStatuses.includes("Assigned"), false);
   assert.equal(isSalesStatusLocked("Assigned"), false);
 });
+
+test("legacy verification and approval values remain ordinary working statuses", () => {
+  for (const status of ["Under Verification", "Approved"]) {
+    assert.equal(displayStatus(status), "Pending");
+    assert.equal(standardStatuses.includes(status), false);
+  }
+  assert.equal(standardStatuses.includes("Rejected"), false);
+});

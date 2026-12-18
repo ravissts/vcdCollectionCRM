@@ -12,6 +12,7 @@ import {
 import MaterialForm from "../components/materials/MaterialForm";
 import MaterialDetailsModal from "../components/materials/MaterialDetailsModal";
 import MaterialCategories from "./MaterialCategories";
+import { materialMessage } from "../components/materials/materialUi";
 
 const categories = {
   "Board & Panel Materials": ["Plywood", "MDF", "HDHMR", "HDF", "Particle Board", "Block Board", "WPC Board", "PVC Board"],
@@ -178,7 +179,7 @@ export default function Materials({ user }) {
       );
 
       refresh();
-      setNotice(t("materials.statusUpdated"));
+      setNotice("materials.statusUpdated");
     } catch (requestError) {
       setError(requestError.message);
     } finally {
@@ -194,9 +195,9 @@ export default function Materials({ user }) {
     try {
       await deleteMaterial(material._id);
       refresh();
-      setNotice(t("materials.deleted"));
+      setNotice("materials.deleted");
     } catch (requestError) {
-      setError(requestError.message === "This material is referenced by a quotation and cannot be deleted. Deactivate it instead." ? t("materials.deleteReferenced") : requestError.message);
+      setError(requestError.message);
     } finally { setPending(""); }
   }
 
@@ -210,7 +211,7 @@ export default function Materials({ user }) {
           className={buttonClass}
         >
           <ArrowLeft size={15} className="mr-1 inline" />
-          Back to Materials
+          {t("materialUi.backMaterials")}
         </button>
 
         <MaterialCategories user={user} />
@@ -249,7 +250,7 @@ export default function Materials({ user }) {
               className={`${buttonClass} inline-flex items-center gap-2`}
             >
               <Tags size={15} />
-              Manage Categories
+              {t("materialUi.manageCategories")}
             </button>
           )}
 
@@ -293,7 +294,7 @@ export default function Materials({ user }) {
             >
               <option value="">{t("materials.allCategories")}</option>
               {Object.keys(categories).map((category) => (
-                <option key={category}>{category}</option>
+                <option key={category} value={category}>{t("materialUi.filterCategories", { returnObjects: true })[category] || category}</option>
               ))}
             </select>
           </label>
@@ -313,7 +314,7 @@ export default function Materials({ user }) {
               </option>
               {(categories[filters.category] || []).map(
                 (subcategory) => (
-                  <option key={subcategory}>{subcategory}</option>
+                  <option key={subcategory} value={subcategory}>{t("materialUi.filterSubcategories", { returnObjects: true })[subcategory] || subcategory}</option>
                 )
               )}
             </select>
@@ -394,7 +395,7 @@ export default function Materials({ user }) {
           role="alert"
           className="flex flex-wrap items-center gap-3 rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-700"
         >
-          <span>{error}</span>
+          <span>{materialMessage(t, error)}</span>
 
           {!loading && (
             <button
@@ -414,7 +415,7 @@ export default function Materials({ user }) {
           role="status"
           className="rounded-lg border border-[#E4E0D8] bg-[#FFFEFA] p-3 text-sm"
         >
-          {notice}
+          {t(notice)}
         </p>
       )}
 
@@ -428,7 +429,7 @@ export default function Materials({ user }) {
           onClose={() => setDrawer(null)}
           onUpdated={() => {
             refresh();
-            setNotice(t("materials.updated"));
+            setNotice("materials.updated");
           }}
         />
       )}
@@ -442,13 +443,7 @@ export default function Materials({ user }) {
           onCreated={() => {
             setShowForm(false);
             refresh();
-            setNotice(
-              t(
-                selectedMaterial
-                  ? "materials.updated"
-                  : "materials.created"
-              )
-            );
+            setNotice(selectedMaterial ? "materials.updated" : "materials.created");
           }}
         />
       )}

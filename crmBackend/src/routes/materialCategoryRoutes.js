@@ -4,6 +4,7 @@ const router = express.Router();
 
 const authMiddleware = require("../middleware/authMiddleware");
 const User = require("../models/User");
+const { loadAssignmentAccess } = require("../services/leadAssignmentPermissions");
 
 const {
   createCategory,
@@ -67,10 +68,21 @@ router.patch("/subcategories/:id/status", updateSubcategoryStatus);
 router.delete("/subcategories/:id", deleteSubcategory);
 
 // Measurement configuration routes
+async function requireSettingsManage(req, res, next) {
+  try {
+    const actor = await loadAssignmentAccess(req.user.id);
+    if (!actor) return res.status(403).json({ success: false, message: "Your account is inactive or unavailable." });
+    if (!actor.admin && actor.permissions?.["settings:manage"] !== true) return res.status(403).json({ success: false, message: "Settings management permission required." });
+    req.user = { id: actor.id, role: actor.role };
+    req.settingsManage = true;
+    next();
+  } catch { return res.status(500).json({ success: false, message: "Unable to verify user permissions." }); }
+}
 router.get("/measurement-configurations/:id", getMeasurementConfigurationById);
-router.post("/measurement-configurations/backfill", backfillMeasurementConfigurations);
+router.post("/measurement-configurations/backfill", requireSettingsManage, backfillMeasurementConfigurations);
 router.post(
   "/subcategories/:id/measurement-config",
+  requireSettingsManage,
   saveMeasurementConfiguration
 );
 
