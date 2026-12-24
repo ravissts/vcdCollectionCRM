@@ -3,6 +3,7 @@ import { useTranslation } from "react-i18next";
 function LeadsTable({
   leads = [],
   onView,
+  onViewAssignee,
   onEdit,
   onDelete,
   canEditLead,
@@ -109,7 +110,18 @@ function LeadsTable({
                   </td>
 
                   <td className="px-3 py-3 text-sm text-[#555149]">
-                    {lead.assignedSalesPerson?.name || "-"}
+                    {onViewAssignee && lead.assignedSalesPerson?.role === "Sales Executive" && lead.assignedSalesPerson._id && lead.assignedSalesPerson.name ? (
+                      <button
+                        type="button"
+                        className="cursor-pointer text-left underline underline-offset-2 hover:text-[#80683D]"
+                        onClick={(event) => {
+                          event.stopPropagation();
+                          onViewAssignee(lead.assignedSalesPerson._id);
+                        }}
+                      >
+                        {lead.assignedSalesPerson.name}
+                      </button>
+                    ) : (lead.assignedSalesPerson?.name || "-")}
                   </td>
 
                   <td className="px-3 py-3 text-sm text-[#555149]">

@@ -14,7 +14,9 @@ import leadStatuses from "../components/leads/leadStatus";
 import { isTeamMemberNewStatus } from "../components/leads/leadStatusRules";
 import { propertyTypes } from "../components/leads/leadRequirementFields";
 
-import { getLeadAssignees } from "../services/userService";
+import AdminMemberDrawer from "../components/salesTeam/AdminMemberDrawer";
+import SalesTeamView from "../components/salesTeam/SalesTeamView";
+import { getAllUsers, getLeadAssignees } from "../services/userService";
 import { mayChangeAssignment } from "../components/leads/assignmentPermissions";
 import { hasLeadVisibility } from "../components/leads/leadVisibility";
 
@@ -40,6 +42,20 @@ function Leads({ user, followUpAccess, initialStatusFilter = "All", notification
   const canBulkAssign = assignmentAccess.bulkAssign && (assignmentAccess.assign || assignmentAccess.reassign);
   const number = new Intl.NumberFormat(leadLocale(i18n));
   const [managementAccess, setManagementAccess] = useState({});
+  const canViewMemberDrawer = user?.role === "Admin" && managementAccess.role === "Admin";
+  const [memberId, setMemberId] = useState(null);
+  const [memberDetails, setMemberDetails] = useState(null);
+  const [teamUsers, setTeamUsers] = useState([]);
+
+  useEffect(() => {
+    if (!memberId || !canViewMemberDrawer) return;
+    let active = true;
+    getAllUsers().then(({ data }) => {
+      if (active) setTeamUsers(data || []);
+    }).catch(() => { if (active) setTeamUsers([]); });
+    return () => { active = false; };
+  }, [memberId, canViewMemberDrawer]);
+
   const ownsLead = (lead) => managementAccess.role === "Admin" || (Boolean(user?.id) && String(lead?.assignedSalesPerson?._id ?? lead?.assignedSalesPerson ?? "") === String(user.id));
   const canEditLead = (lead) => Boolean(lead && managementAccess.update && ownsLead(lead));
   const canDeleteLead = (lead) => Boolean(lead && managementAccess.delete && ownsLead(lead));
@@ -501,8 +517,21 @@ function Leads({ user, followUpAccess, initialStatusFilter = "All", notification
   const selectClass =
     "h-8 rounded-md border border-[#E4E0D8] bg-white px-2 text-xs text-[#555149] outline-none focus:border-[#B99550]";
 
+  if (canViewMemberDrawer && visibility === true && memberDetails) {
+    return <SalesTeamView user={memberDetails} onClose={() => setMemberDetails(null)} />;
+  }
+
   return (
     <div className="space-y-4">
+      {canViewMemberDrawer && visibility === true && memberId && (
+        <AdminMemberDrawer
+          key={memberId}
+          userId={memberId}
+          users={teamUsers}
+          onClose={() => setMemberId(null)}
+          onView={(member) => { setMemberId(null); setMemberDetails(member); }}
+        />
+      )}
       {!showForm && (
         <LeadsHeader
           onAddLead={handleAddLead}
@@ -786,6 +815,7 @@ function Leads({ user, followUpAccess, initialStatusFilter = "All", notification
             <LeadsTable
               leads={filteredLeads}
               onView={handleViewLead}
+              onViewAssignee={canViewMemberDrawer ? setMemberId : undefined}
               onEdit={handleEditLead}
               onDelete={setDeleteLead}
               canEditLead={canEditLead}

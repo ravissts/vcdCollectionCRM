@@ -31,8 +31,10 @@ function LeadForm({
   const projectType = initialData?.projectType || "";
   const legacyProjectType = projectType && !projectTypes.includes(projectType);
 
-  const inputClass =
-    `w-full px-3 ${initialData ? "py-2.5" : "py-1.5"} text-sm text-[#252525] bg-white border border-[#E4E0D8] rounded-lg outline-none focus:border-[#B99550] aria-[invalid=true]:border-red-600 aria-[invalid=true]:ring-1 aria-[invalid=true]:ring-red-600 transition-colors`;
+  const getInputClass = (padding) =>
+    `w-full px-3 ${padding} text-sm text-[#252525] bg-white border border-[#E4E0D8] rounded-lg outline-none focus:border-[#B99550] aria-[invalid=true]:border-red-600 aria-[invalid=true]:ring-1 aria-[invalid=true]:ring-red-600 transition-colors`;
+
+  const inputClass = getInputClass(initialData ? "py-2.5" : "py-1.5");
 
   const labelClass =
     `block text-sm font-medium text-[#555149] ${initialData ? "mb-2" : "mb-1"}`;
@@ -321,11 +323,11 @@ function LeadForm({
               placeholder={t("leadForm.placeholders.requirementDescription")}
               className={`${inputClass} resize-y`}
             />
-            {initialData && managementAccess.updateRequirements && <div className="mt-3 grid gap-3 sm:grid-cols-2">
-              <label className={labelClass}>{t("leadForm.requirementEnglish")}<textarea name="requirementDescriptionEn" rows={2} defaultValue={initialData?.requirementDescriptionI18n?.en || ""} className={`${inputClass} resize-y`} /></label>
-              <label className={labelClass}>{t("leadForm.requirementChinese")}<textarea name="requirementDescriptionZhCN" rows={2} defaultValue={initialData?.requirementDescriptionI18n?.zhCN || ""} className={`${inputClass} resize-y`} /></label>
-              <label className={labelClass}>{t("leadForm.requirementSource")}<select name="requirementDescriptionSourceLanguage" defaultValue={initialData?.requirementDescriptionI18n?.sourceLanguage || ""} className={inputClass}><option value="">{t("leadForm.sourceUnknown")}</option><option value="en">English</option><option value="zh-CN">简体中文</option></select></label>
-            </div>}
+            {initialData && managementAccess.updateRequirements && <>
+              <input type="hidden" name="requirementDescriptionEn" value={initialData.requirementDescriptionI18n?.en || ""} />
+              <input type="hidden" name="requirementDescriptionZhCN" value={initialData.requirementDescriptionI18n?.zhCN || ""} />
+              <input type="hidden" name="requirementDescriptionSourceLanguage" value={initialData.requirementDescriptionI18n?.sourceLanguage || ""} />
+            </>}
           </div>
         </section>
 
@@ -341,30 +343,19 @@ function LeadForm({
                 {t("leads.fields.leadSource")}
               </label>
 
-              {initialData ? (
-                <input
-                  id="lead-form-source"
-                  name="leadSource"
-                  type="text"
-                  defaultValue={initialData.leadSource || ""}
-                  placeholder={t("leadForm.placeholders.leadSource")}
-                  className={inputClass}
-                />
-              ) : (
-                <select
-                  id="lead-form-source"
-                  name="leadSource"
-                  defaultValue=""
-                  className={inputClass}
-                >
-                  <option value="">{t("leadForm.selectLeadSource")}</option>
-                  {["Website", "Facebook", "Insta", "Other"].map((source) => (
-                    <option key={source} value={source}>
-                      {t(`leadForm.sources.${source}`)}
-                    </option>
-                  ))}
-                </select>
-              )}
+              <select
+                id="lead-form-source"
+                name="leadSource"
+                defaultValue={initialData?.leadSource || ""}
+                className={getInputClass("py-1.5")}
+              >
+                <option value="">{t("leadForm.selectLeadSource")}</option>
+                {["Website", "Facebook", "Insta", "Other"].map((source) => (
+                  <option key={source} value={source}>
+                    {t(`leadForm.sources.${source}`)}
+                  </option>
+                ))}
+              </select>
             </div>
 
             <div>
@@ -372,30 +363,19 @@ function LeadForm({
                 {t("leads.fields.leadPriority")}
               </label>
 
-              {initialData ? (
-                <input
-                  id="lead-form-priority"
-                  name="leadPriority"
-                  type="text"
-                  defaultValue={initialData.leadPriority || ""}
-                  placeholder={t("leadForm.placeholders.leadPriority")}
-                  className={inputClass}
-                />
-              ) : (
-                <select
-                  id="lead-form-priority"
-                  name="leadPriority"
-                  defaultValue=""
-                  className={inputClass}
-                >
-                  <option value="">{t("leadForm.selectLeadPriority")}</option>
-                  {["Hot", "Cold", "Casual"].map((priority) => (
-                    <option key={priority} value={priority}>
-                      {leadValueLabel(t, "leadPriority", priority)}
-                    </option>
-                  ))}
-                </select>
-              )}
+              <select
+                id="lead-form-priority"
+                name="leadPriority"
+                defaultValue={initialData?.leadPriority || ""}
+                className={getInputClass("py-1.5")}
+              >
+                <option value="">{t("leadForm.selectLeadPriority")}</option>
+                {["Hot", "Cold", "Casual"].map((priority) => (
+                  <option key={priority} value={priority}>
+                    {leadValueLabel(t, "leadPriority", priority)}
+                  </option>
+                ))}
+              </select>
             </div>
 
            {canAssignLead && <div>
@@ -440,7 +420,7 @@ function LeadForm({
 </div>}
 
             {/* Lead Status Dropdown */}
-            {initialData && managementAccess.updateStatus && <div>
+            {initialData && (managementAccess.role ?? user?.role) === "Admin" && managementAccess.updateStatus && <div>
               <label htmlFor="lead-form-status" className={labelClass}>
                 {t("leads.fields.leadStatus")}
               </label>

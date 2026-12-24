@@ -8,6 +8,7 @@ import { activityTitle, activityDescription } from "./activityTranslations";
 import { drawerAssignmentAccess } from "./assignmentPermissions";
 import { getFollowUpPermissions } from "../../services/followUpService";
 import LeadRequirementsForm, { LeadRequirementsReadOnly } from "./LeadRequirementsForm";
+import leadStatuses from "./leadStatus";
 import { standardStatuses, displayStatus, editableDisplayStatus, isSalesStatusLocked } from "./leadStatusRules";
 
 
@@ -29,6 +30,7 @@ function LeadOverview({
   canAddNotes,
   canAssign,
   canEditStatus,
+  isAdmin,
   canFollowUp,
   statusLocked,
   overviewDraft,
@@ -38,6 +40,7 @@ function LeadOverview({
   onRetryAssignees,
 }) {
   const { t, i18n } = useTranslation();
+  const statusOptions = isAdmin ? leadStatuses : standardStatuses;
   const locale = leadLocale(i18n);
   const currency = new Intl.NumberFormat(locale, {
     style: "currency",
@@ -97,16 +100,16 @@ function LeadOverview({
               <select
                 name="leadStatus"
                 className={input}
-                value={overviewDraft.leadStatus}
+                value={isAdmin ? overviewDraft.leadStatus || lead.leadStatus || "New" : overviewDraft.leadStatus}
                 disabled={saving || statusLocked}
                 onChange={(event) => updateDraft("leadStatus", event.target.value)}
               >
-                {!displayStatus(lead.leadStatus) && <option value="" disabled>{t("leadDrawer.selectStatus", { defaultValue: "Select a status" })}</option>}
-                {editableDisplayStatus(lead.leadStatus) && !standardStatuses.includes(lead.leadStatus) && lead.leadStatus !== "Follow-up" && (
+                {!isAdmin && !displayStatus(lead.leadStatus) && <option value="" disabled>{t("leadDrawer.selectStatus", { defaultValue: "Select a status" })}</option>}
+                {(isAdmin ? lead.leadStatus : editableDisplayStatus(lead.leadStatus)) && !statusOptions.includes(lead.leadStatus) && lead.leadStatus !== "Follow-up" && (
                   <option value={lead.leadStatus} disabled>{leadValueLabel(t, "leadStatus", lead.leadStatus)}</option>
                 )}
-                {(canFollowUp || lead.leadStatus === "Follow-up") && <option value="Follow-up" disabled={!canFollowUp}>{leadValueLabel(t, "leadStatus", "Follow-up")}</option>}
-                {standardStatuses.map((status) => (
+                {!isAdmin && (canFollowUp || lead.leadStatus === "Follow-up") && <option value="Follow-up" disabled={!canFollowUp}>{leadValueLabel(t, "leadStatus", "Follow-up")}</option>}
+                {statusOptions.map((status) => (
                   <option key={status} value={status}>{leadValueLabel(t, "leadStatus", status)}</option>
                 ))}
               </select>
@@ -673,6 +676,7 @@ function LeadView({
               canAddNotes={canAddNotes}
               canAssign={canAssign}
               canEditStatus={canEditStatus}
+              isAdmin={actorRole === "Admin"}
               canFollowUp={canFollowUp}
               statusLocked={statusLocked}
               overviewDraft={overviewDraft}
