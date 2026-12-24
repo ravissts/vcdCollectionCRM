@@ -12,6 +12,7 @@ import { focusFirstLeadError, validateLeadCreation } from "./leadCreationValidat
 function LeadForm({
   initialData,
   user,
+  followUpAccess,
   canAssignLead = true,
   managementAccess = { updateRequirements: true, updateStatus: true, addNotes: true },
   onSubmit,
@@ -505,7 +506,11 @@ function LeadForm({
         </button>
       </div>
     </form>
-    {initialData && user?.role === "Admin" && <section className="mt-4 rounded-xl border border-[#E4E0D8] bg-white p-5" aria-label={t("navigation.followUps")}><LeadFollowUps lead={initialData} user={user} canManage /></section>}
+    {initialData && user?.role === "Admin" && followUpAccess?.role === "Admin" && (followUpAccess.view || followUpAccess.create) && (
+      <section className="mt-4 rounded-xl border border-[#E4E0D8] bg-white p-5" aria-label={t("navigation.followUps")}>
+        <LeadFollowUps lead={initialData} user={user} canManage access={followUpAccess} />
+      </section>
+    )}
     </>
   );
 }

@@ -32,7 +32,7 @@ import {
   deleteLead as deleteLeadAPI,
 } from "../services/leadService";
 
-function Leads({ user, initialStatusFilter = "All", notificationRecord }) {
+function Leads({ user, followUpAccess, initialStatusFilter = "All", notificationRecord }) {
   const { t, i18n } = useTranslation();
   const isSalesExecutive = user?.role === "Sales Executive";
   const isTeamMember = isSalesExecutive || user?.role === "Team Leader";
@@ -814,6 +814,7 @@ function Leads({ user, initialStatusFilter = "All", notificationRecord }) {
           initialData={selectedLead}
           user={user}
           canAssignLead={selectedUserAssignmentAllowed()}
+          followUpAccess={followUpAccess}
           managementAccess={managementAccess}
           onSubmit={handleSubmitLead}
           onCancel={() => {

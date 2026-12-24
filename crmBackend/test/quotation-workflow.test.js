@@ -12,6 +12,11 @@ test("quotation workflow retains approvals and enforces role locks", { timeout: 
   try {
     process.env.JWT_SECRET = "isolated-quotation-test-secret";
     const User = require("../src/models/User");
+    const Role = require("../src/models/Role");
+    await Role.create([
+      { name: "Sales Executive", permissions: { "leads:viewAssigned": true, "quotations:addEstimates": true } },
+      { name: "Team Leader", permissions: { "leads:viewAssigned": true, "quotations:addEstimates": true, "quotations:reviewEstimates": true } },
+    ]);
     const Lead = require("../src/models/Lead");
     const Material = require("../src/models/Material");
     const Quotation = require("../src/models/Quotation");
@@ -39,6 +44,10 @@ test("quotation workflow retains approvals and enforces role locks", { timeout: 
     const created = await request(sales, "POST", "", { leadId: String(lead._id), items: [{ materialId: String(material._id), quantity: 1, measurementValues: { quantity: 1 } }] });
     assert.equal(created.status, 201);
     const quotation = created.body.data;
+    const assignedLead = await Lead.findById(lead._id).lean();
+    assert.ok(assignedLead.assignmentWorkspace);
+    const savedQuotation = await Quotation.findById(quotation._id).lean();
+    assert.ok(assignedLead.assignmentWorkspace.equals(savedQuotation.assignmentWorkspace));
     const path = `/${quotation._id}`;
     const approved = await request(admin, "PATCH", `${path}/approve`, { expectedVersion: quotation.__v });
     assert.equal(approved.status, 200);
