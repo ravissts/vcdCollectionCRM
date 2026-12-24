@@ -4,7 +4,7 @@ const Lead = require("../models/Lead");
 const maxRows = 5000;
 const requiredFields = ["customerName", "mobileNumber"];
 const columns = Object.entries(Lead.schema.paths)
-  .filter(([path]) => !["_id", "__v", "leadNumber", "createdAt", "updatedAt"].includes(path))
+  .filter(([path]) => !["_id", "__v", "leadNumber", "assignmentWorkspace", "createdAt", "updatedAt"].includes(path))
   .map(([path, schemaType]) => {
     const field = path.split(".").pop();
     const label = field.replace(/([a-z])([A-Z])/g, "$1 $2");
@@ -15,15 +15,30 @@ const columns = Object.entries(Lead.schema.paths)
     };
   });
 
+const templateColumns = [
+  ["customerName", "Customer Name *"],
+  ["mobileNumber", "Mobile Number *"],
+  ["emailAddress", "Email Address"],
+  ["alternateContactNumber", "Alternate Contact Number"],
+  ["city", "Location / City"],
+  ["propertyType", "Property Type"],
+  ["projectType", "Project Type"],
+  ["estimatedProjectBudget", "Estimated Project Budget"],
+  ["expectedStartDate", "Expected Start Date"],
+  ["requirementDescription", "Requirement / Description"],
+].map(([path, label]) => ({ ...columns.find((column) => column.path === path), label }));
+
 const headerKey = (value) => String(value ?? "").toLowerCase().replace(/[^a-z0-9]/g, "");
 const headers = new Map(columns.flatMap((column) => [
   [headerKey(column.label), column],
   [headerKey(column.path), column],
 ]));
+for (const column of templateColumns) headers.set(headerKey(column.label), column);
 
 function normalizeMobile(value) {
   const number = String(value ?? "").trim().replace(/[\s().-]/g, "");
-  if (/^(?:\+91|0091|91|0)\d{10}$/.test(number)) return number.slice(-10);
+  if (/^\d{10,11}$/.test(number)) return number;
+  if (/^(?:\+91|0091|91)\d{10}$/.test(number)) return number.slice(-10);
   return number.replace(/^00/, "+");
 }
 
@@ -45,11 +60,9 @@ function readDate(value, date1904) {
 
 function readValue(column, value, date1904) {
   const { path, type } = column;
-  if (["mobileNumber", "alternateContactNumber"].includes(path)) {
-    const mobile = normalizeMobile(value);
-    if (!/^(?:\d{10}|\+[1-9]\d{7,14})$/.test(mobile)) {
-      throw new Error("Enter 10 digits or an international number with a country code");
-    }
+  if (path === "mobileNumber" || path === "alternateContactNumber") {
+    const mobile = String(value);
+    if (!/^\d{10,11}$/.test(mobile)) throw new Error("Enter 10 or 11 digits only");
     return mobile;
   }
   if (path === "emailAddress") {
@@ -113,7 +126,8 @@ async function readWorkbook(buffer) {
     const messages = [];
     mappedColumns.forEach((column, position) => {
       if (!column) return;
-      const value = typeof cells[position] === "string" ? cells[position].trim() : cells[position];
+      const isMobile = column.path === "mobileNumber" || column.path === "alternateContactNumber";
+      const value = !isMobile && typeof cells[position] === "string" ? cells[position].trim() : cells[position];
       if (value == null || value === "") return;
       try {
         lead.set(column.path, readValue(column, value, date1904));
@@ -121,6 +135,7 @@ async function readWorkbook(buffer) {
         messages.push(`${column.label}: ${error.message}`);
       }
     });
+    lead.leadStatus = "New";
     try {
       await lead.validate();
     } catch (validation) {
@@ -139,10 +154,18 @@ async function readWorkbook(buffer) {
 
 function createTemplate() {
   const workbook = XLSX.utils.book_new();
-  const sheet = XLSX.utils.aoa_to_sheet([columns.map((column) => column.label)]);
-  sheet["!cols"] = columns.map(({ label }) => ({ wch: Math.max(18, label.length + 3) }));
+  const sheet = XLSX.utils.aoa_to_sheet([templateColumns.map((column) => column.label)]);
+  sheet["!cols"] = templateColumns.map(({ label }) => ({ wch: Math.max(18, label.length + 3) }));
   XLSX.utils.book_append_sheet(workbook, sheet, "Leads");
-  return XLSX.write(workbook, { type: "buffer", bookType: "xlsx" });
+  const zip = XLSX.CFB.read(XLSX.write(workbook, { type: "buffer", bookType: "xlsx" }), { type: "buffer" });
+  const styles = zip.FileIndex[zip.FullPaths.indexOf("Root Entry/xl/styles.xml")];
+  styles.content = Buffer.from(styles.content.toString("utf8").replace(/(<cellXfs\b[^>]*>\s*)<xf\b([^>]*?)\s*\/>/, '$1<xf$2 applyProtection="1"><protection locked="0"/></xf>'));
+  styles.size = styles.content.length;
+  const worksheet = zip.FileIndex[zip.FullPaths.indexOf("Root Entry/xl/worksheets/sheet1.xml")];
+  const validations = '<dataValidations count="2"><dataValidation type="list" allowBlank="1" showErrorMessage="1" sqref="F2:F5001"><formula1>"Residential,Commercial,Office,Villa,Apartment,Other"</formula1></dataValidation><dataValidation type="list" allowBlank="1" showErrorMessage="1" sqref="G2:G5001"><formula1>"Residential Interior Design,Commercial Interior Design,Wooden &amp; Modular Furniture Work"</formula1></dataValidation></dataValidations>';
+  worksheet.content = Buffer.from(worksheet.content.toString("utf8").replace(/<ignoredErrors>|<\/worksheet>/, (tag) => `${validations}${tag}`));
+  worksheet.size = worksheet.content.length;
+  return XLSX.CFB.write(zip, { type: "buffer", fileType: "zip" });
 }
 
 module.exports = { createTemplate, normalizeMobile, readWorkbook };

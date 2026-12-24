@@ -45,15 +45,22 @@ function sectionSummary(items) {
   return { subtotal: subtotal / 100, tax: tax / 100, split, total: (subtotal + tax) / 100 };
 }
 
-function dimensions(item) {
+function dimensions(item, chinese = false, dimensionUnits = {}, measurementLabels = {}) {
   const values = item.measurementValues instanceof Map ? Object.fromEntries(item.measurementValues) : item.measurementValues || {};
   return ["length", "width", "height"].filter((key) => present(values[key])).map((key) => {
     const unit = item.measurementSnapshot?.dimensionUnit || item.measurementSnapshot?.fields?.find((field) => field.fieldKey === key)?.unit;
-    return `${key[0].toUpperCase()}: ${values[key]}${unit ? ` ${unit}` : ""}`;
+    const name = chinese ? measurementLabels[key] || key : key[0].toUpperCase();
+    return `${name}: ${values[key]}${unit ? ` ${chinese ? dimensionUnits[unit] || unit : unit}` : ""}`;
   }).join("\n") || "-";
 }
 
-async function generateQuotationPdf(quotation) {
+async function generateQuotationPdf(quotation, language = "en") {
+  const chinese = /^zh(?:-CN)?(?:\b|,|;)/i.test(language || "");
+  const catalog = require(`../../../crmFrontend/src/locales/${chinese ? "zh-CN" : "en"}/translation.json`);
+  const label = (key) => catalog.quotationPdf[key] || key;
+  const unitKeys = { "Sq.ft": "squareFoot", "Sq.m": "squareMeter", Cft: "cubicFoot", "Cu.m": "cubicMeter", Pcs: "pieces", Set: "set", Kg: "kilogram", Ltr: "litre", Box: "box", Roll: "roll", Sheet: "sheet", Point: "point", Job: "job" };
+  const unitLabel = (unit) => chinese && unitKeys[unit] ? catalog.materialUi.billingUnits[unitKeys[unit]] : unit;
+  const pdfMoney = (value) => chinese ? money(value).replace("₹", "INR ") : money(value);
   const linked = await linkedDetails(quotation);
   return new Promise((resolve, reject) => {
     const doc = new PDFDocument({ size: "A4", margin: 40, info: { Title: "Quotation" } });
@@ -62,10 +69,15 @@ async function generateQuotationPdf(quotation) {
     doc.on("end", () => resolve(Buffer.concat(chunks)));
     doc.on("error", reject);
     try {
-      const regular = findFont(["C:/Windows/Fonts/arial.ttf", "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf", "/usr/share/fonts/truetype/liberation2/LiberationSans-Regular.ttf", "/System/Library/Fonts/Supplemental/Arial.ttf"]);
-      const bold = findFont(["C:/Windows/Fonts/arialbd.ttf", "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf", "/usr/share/fonts/truetype/liberation2/LiberationSans-Bold.ttf", "/System/Library/Fonts/Supplemental/Arial Bold.ttf"]);
+      const regular = findFont(["C:/Windows/Fonts/arial.ttf", "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf", "/usr/share/fonts/truetype/liberation2/LiberationSans-Regular.ttf", "/System/Library/Fonts/Supplemental/Arial.ttf", "/usr/share/fonts/dejavu/DejaVuSansMono.ttf"]);
+      const bold = findFont(["C:/Windows/Fonts/arialbd.ttf", "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf", "/usr/share/fonts/truetype/liberation2/LiberationSans-Bold.ttf", "/System/Library/Fonts/Supplemental/Arial Bold.ttf", "/usr/share/fonts/dejavu/DejaVuSansMono-Bold.ttf"]);
       if (!regular) throw new Error("A Unicode font is required to generate the quotation PDF");
-      doc.registerFont("Regular", regular).registerFont("Bold", bold || regular);
+      if (chinese) {
+        const cjk = findFont(["C:/Windows/Fonts/msyh.ttc", "/usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc", "/usr/share/fonts/truetype/noto/NotoSansSC-Regular.ttf", "/usr/share/fonts/google-droid/DroidSansFallback.ttf"]);
+        if (!cjk) throw new Error("A Simplified Chinese font is required to generate the quotation PDF");
+        const family = cjk.endsWith("msyh.ttc") ? "MicrosoftYaHei" : cjk.endsWith("NotoSansCJK-Regular.ttc") ? "NotoSansCJKsc-Regular" : undefined;
+        doc.registerFont("Regular", cjk, family).registerFont("Bold", cjk, family);
+      } else doc.registerFont("Regular", regular).registerFont("Bold", bold || regular);
       const left = 40;
       const width = doc.page.width - 80;
       const bottom = () => doc.page.height - 40;
@@ -83,7 +95,7 @@ async function generateQuotationPdf(quotation) {
       y += 78;
       doc.moveTo(left, y).lineTo(left + width, y).lineWidth(1.5).strokeColor(colors.accent).stroke();
       y += 14;
-      doc.fillColor(colors.dark).font("Times-Bold").fontSize(22).text("QUOTATION", left, y, { width, characterSpacing: 1.1 });
+      doc.fillColor(colors.dark).font(chinese ? "Bold" : "Times-Bold").fontSize(22).text(label("QUOTATION"), left, y, { width, characterSpacing: 1.1 });
       y += 32;
       const date = quotation.createdAt ? new Date(quotation.createdAt) : null;
       const details = [
@@ -98,14 +110,14 @@ async function generateQuotationPdf(quotation) {
         ["Assigned Sales Executive", linked.sales],
         ["Project", quotation.projectType],
         ["Requirement", quotation.requirement],
-        ["Estimated Area", present(quotation.estimatedArea) ? `${quotation.estimatedArea} sq. ft` : null],
+        ["Estimated Area", present(quotation.estimatedArea) ? `${quotation.estimatedArea} ${chinese ? catalog.materialUi.billingUnits.squareFoot : "sq. ft"}` : null],
       ].filter(([, value]) => present(value));
       doc.font("Regular").fontSize(9.5);
       for (const [label, value] of details) {
         const height = Math.max(18, doc.heightOfString(String(value), { width: width - 155 }) + 8);
         ensure(height);
         doc.strokeColor(colors.border).lineWidth(0.5).rect(left, y, width, height).stroke();
-        doc.fillColor(colors.dark).font("Bold"); text(label, left + 6, y + 5, { width: 145, lineBreak: false });
+        doc.fillColor(colors.dark).font("Bold"); text(catalog.quotationPdf[label] || label, left + 6, y + 5, { width: 145, lineBreak: false });
         doc.font("Regular"); text(value, left + 155, y + 5, { width: width - 161 });
         y += height;
       }
@@ -117,19 +129,19 @@ async function generateQuotationPdf(quotation) {
       const areaColumns = [
         { label: "ITEM", weight: 85, get: (item) => item.materialCategory },
         { label: "SUB ITEM / MATERIAL", weight: 100, get: (item) => [item.materialSubcategory, item.materialName].filter(present).join("\n") },
-        { label: "DIMENSIONS", weight: 94, get: dimensions },
-        { label: "MEASUREMENT", weight: 75, get: (item) => `${show(item.quantity)} ${show(item.unitOfMeasurement)}` },
-        { label: "RATE / UNIT", weight: 78, get: (item) => money(item.estimatedRate), right: true },
-        { label: "AMOUNT", weight: 83, get: (item) => money(item.estimatedAmount), right: true },
+        { label: "DIMENSIONS", weight: 94, get: (item) => dimensions(item, chinese, catalog.materialUi.dimensionUnits, catalog.quotationUi.measurements) },
+        { label: "MEASUREMENT", weight: 75, get: (item) => `${show(item.quantity)} ${show(unitLabel(item.unitOfMeasurement))}` },
+        { label: "RATE / UNIT", weight: 78, get: (item) => pdfMoney(item.estimatedRate), right: true },
+        { label: "AMOUNT", weight: 83, get: (item) => pdfMoney(item.estimatedAmount), right: true },
       ];
       const fixedColumns = [
         { label: "BILLING HEAD", weight: 95, get: (item) => item.materialCategory },
         { label: "SUB ITEM / MATERIAL", weight: 100, get: (item) => [item.materialSubcategory, item.materialName].filter(present).join("\n") },
-        { label: "UNIT", weight: 48, get: (item) => item.unitOfMeasurement },
+        { label: "UNIT", weight: 48, get: (item) => unitLabel(item.unitOfMeasurement) },
         { label: "QTY", weight: 42, get: (item) => item.quantity, right: true },
-        { label: "RATE / UNIT", weight: 75, get: (item) => money(item.estimatedRate), right: true },
+        { label: "RATE / UNIT", weight: 75, get: (item) => pdfMoney(item.estimatedRate), right: true },
         { label: "GST", weight: 50, get: (item) => present(item.gstRate) ? `${item.gstRate}%` : "-", right: true },
-        { label: "AMOUNT", weight: 105, get: (item) => money(item.estimatedAmount), right: true },
+        { label: "AMOUNT", weight: 105, get: (item) => pdfMoney(item.estimatedAmount), right: true },
       ];
       function wrap(value, cellWidth) {
         const lines = [];
@@ -156,14 +168,14 @@ async function generateQuotationPdf(quotation) {
         const columns = definitions.map((column) => ({ ...column, width: column.weight * factor }));
         function header(continued = false) {
           ensure(70);
-          doc.font("Bold").fontSize(11).fillColor(colors.dark).text(`${title}${continued ? " (continued)" : ""}`, left, y, { width });
+          doc.font("Bold").fontSize(11).fillColor(colors.dark).text(`${label(title)}${continued ? ` (${label("continued")})` : ""}`, left, y, { width });
           y += 20;
           const height = 30;
           doc.rect(left, y, width, height).fillAndStroke(colors.header, colors.border);
           let x = left;
           doc.font("Bold").fontSize(7.5).fillColor(colors.dark);
           for (const column of columns) {
-            text(column.label, x + 4, y + 6, { width: column.width - 8, height: height - 6, align: column.right ? "right" : "left" });
+            text(label(column.label), x + 4, y + 6, { width: column.width - 8, height: height - 6, align: column.right ? "right" : "left" });
             x += column.width;
           }
           y += height;
@@ -203,8 +215,8 @@ async function generateQuotationPdf(quotation) {
       function summaryLine(label, value, boldLine = false) {
         ensure(18);
         doc.font(boldLine ? "Bold" : "Regular").fontSize(9).fillColor(colors.dark);
-        text(label, left + width - 300, y + 3, { width: 200, lineBreak: false });
-        text(money(value), left + width - 95, y + 3, { width: 95, align: "right", lineBreak: false });
+        text(catalog.quotationPdf[label] || label, left + width - 300, y + 3, { width: 200, lineBreak: false });
+        text(pdfMoney(value), left + width - 95, y + 3, { width: 95, align: "right", lineBreak: false });
         y += 18;
       }
       table("SECTION A - AREA / VOLUME BASED ITEMS", groups.A, areaColumns);
@@ -224,8 +236,8 @@ async function generateQuotationPdf(quotation) {
       y += 55;
       doc.moveTo(left, y).lineTo(left + 170, y).moveTo(left + width - 170, y).lineTo(left + width, y).strokeColor(colors.border).stroke();
       doc.font("Regular").fontSize(9).fillColor(colors.muted);
-      text("Client's Signature", left, y + 6, { width: 170 });
-      text("Business Signature", left + width - 170, y + 6, { width: 170, align: "right" });
+      text(label("Client's Signature"), left, y + 6, { width: 170 });
+      text(label("Business Signature"), left + width - 170, y + 6, { width: 170, align: "right" });
       doc.end();
     } catch (error) { doc.destroy(); reject(error); }
   });

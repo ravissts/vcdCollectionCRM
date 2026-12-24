@@ -1,5 +1,5 @@
 ﻿import { useTranslation } from "react-i18next";
-import { leadDate, leadLocale, leadValueLabel } from "./leadDisplay";
+import { leadDate, leadLocale, leadRequirementDescription, leadValueLabel } from "./leadDisplay";
 import { useState } from "react";
 import { commonFields, projectTypes, projectWorkFields, propertyTypes } from "./leadRequirementFields";
 
@@ -20,7 +20,7 @@ function fieldValue(requirements, name, type) {
 
 function RequirementInput({ field: [name, label, type = "text", options], requirements, t, checked, onCheckedChange }) {
   const value = fieldValue(requirements, name, type);
-  const title = label ?? t(`requirements.fields.${name}`);
+  const title = t(`requirements.fields.${name}`, { defaultValue: label || name });
   const invalidDate = type === "date" && requirements[name] && !value;
   let control;
 
@@ -46,7 +46,7 @@ function RequirementInput({ field: [name, label, type = "text", options], requir
               <option value="false">{t("common.no")}</option>
               <option value="true">{t("common.yes")}</option>
             </>
-          ) : options.map((option) => <option key={option} value={option}>{option}</option>)}
+          ) : options.map((option) => <option key={option} value={option}>{leadValueLabel(t, name, option)}</option>)}
         </select>
       );
       break;
@@ -92,10 +92,10 @@ function ProjectInformation({ lead, projectType, onProjectTypeChange }) {
   const currency = new Intl.NumberFormat(locale, { style: "currency", currency: "INR" });
   const information = [
     ["propertyType", "Property Type", leadValueLabel(t, "propertyType", lead.propertyType)],
-    ["projectType", "Project Type", lead.projectType],
+    ["projectType", "Project Type", leadValueLabel(t, "projectType", lead.projectType)],
     ["estimatedProjectBudget", "Project Budget", lead.estimatedProjectBudget == null ? "" : currency.format(lead.estimatedProjectBudget)],
     ["expectedStartDate", "Expected Start Date", leadDate(lead.expectedStartDate, locale)],
-    ["requirementDescription", "Additional Requirements", lead.requirementDescription],
+    ["requirementDescription", "Additional Requirements", leadRequirementDescription(lead, i18n)],
     ["city", "City", lead.city],
   ];
 
@@ -106,6 +106,9 @@ function ProjectInformation({ lead, projectType, onProjectTypeChange }) {
         {information.map(([name, label, value]) => {
           const options = name === "propertyType" ? propertyTypes : name === "projectType" ? projectTypes : null;
           const title = t(`leads.fields.${name}`, { defaultValue: label });
+          if (name === "requirementDescription" && onProjectTypeChange) {
+            return <label key={name} className={labelStyle}>{title}<textarea name="requirementDescription" rows={3} defaultValue={lead.requirementDescription || ""} className={`${inputStyle} resize-y`} /></label>;
+          }
           if (!onProjectTypeChange || !options) {
             return <dl key={name}><RequirementValue label={title} value={value} /></dl>;
           }
@@ -170,6 +173,10 @@ function LeadRequirementsForm({ lead, onSave, saving }) {
 
     if (Object.keys(workSelections).length) changes.workSelections = workSelections;
     const update = Object.keys(changes).length ? { requirements: changes } : {};
+    if (form.has("requirementDescription")) {
+      const description = String(form.get("requirementDescription") || "").trim();
+      if (description !== String(lead.requirementDescription || "").trim()) update.requirementDescription = description;
+    }
     for (const [name, options] of [["propertyType", propertyTypes], ["projectType", projectTypes]]) {
       const value = form.get(name);
       if (options.includes(value) && value !== lead[name]) update[name] = value;
@@ -198,7 +205,7 @@ function LeadRequirementsForm({ lead, onSave, saving }) {
         <div className="grid gap-3 sm:grid-cols-2">{renderInputs(commonFields)}</div>
         {activeFields.length > 0 && (
           <fieldset className="rounded-lg border border-[#E4E0D8] p-3">
-            <legend className="px-1 text-xs font-semibold text-[#555149]">{projectType}</legend>
+            <legend className="px-1 text-xs font-semibold text-[#555149]">{leadValueLabel(t, "projectType", projectType)}</legend>
             <div className="grid gap-3 sm:grid-cols-2">{renderInputs(activeFields)}</div>
           </fieldset>
         )}
@@ -222,8 +229,9 @@ export function LeadRequirementsReadOnly({ lead }) {
     if (type === "date") display = leadDate(value, locale);
     if (typeof display === "number") display = number.format(display);
     if (typeof display === "boolean") display = t(display ? "common.yes" : "common.no");
+    if (type === "select") display = leadValueLabel(t, name, display);
 
-    return <RequirementValue key={name} label={label ?? t(`requirements.fields.${name}`)} value={display} />;
+    return <RequirementValue key={name} label={t(`requirements.fields.${name}`, { defaultValue: label || name })} value={display} />;
   });
 
   return (
@@ -232,7 +240,7 @@ export function LeadRequirementsReadOnly({ lead }) {
       <dl className="grid gap-3 sm:grid-cols-2">{renderValues(commonFields)}</dl>
       {activeFields.length > 0 && (
         <section className="rounded-lg border border-[#E4E0D8] p-3">
-          <h3 className="mb-2 text-xs font-semibold text-[#555149]">{lead.projectType}</h3>
+          <h3 className="mb-2 text-xs font-semibold text-[#555149]">{leadValueLabel(t, "projectType", lead.projectType)}</h3>
           <dl className="grid gap-3 sm:grid-cols-2">{renderValues(activeFields)}</dl>
         </section>
       )}

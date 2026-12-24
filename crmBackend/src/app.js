@@ -14,6 +14,10 @@ const roleRoutes = require("./routes/roleRoutes");
 const materialRoutes = require("./routes/materialRoutes");
 const quotationRoutes = require("./routes/quotationRoutes");
 const materialCategoryRoutes = require("./routes/materialCategoryRoutes");
+const notificationRoutes = require("./routes/notificationRoutes");
+const authMiddleware = require("./middleware/authMiddleware");
+const { loadViewPermissions, requireViewPermission } = require("./middleware/viewPermissions");
+const { getSalespersonReportDetail } = require("./controllers/salespersonReportController");
 
 // Middleware
 app.use(cors());
@@ -37,4 +41,21 @@ app.use("/api/roles", roleRoutes);
 app.use("/api/materials", materialRoutes);
 app.use("/api/quotations", quotationRoutes);
 app.use("/api/material-categories", materialCategoryRoutes);
+app.use("/api/notifications", notificationRoutes);
+
+app.get("/api/view-permissions", authMiddleware, loadViewPermissions, (req, res) => res.json({ success: true, data: req.viewPermissions }));
+
+// These read-only aliases reuse the existing data scopes without exposing write routes.
+function viewReads(paths) {
+  return (req, res, next) => req.method === "GET" && paths.some((path) => path.test(req.path)) ? next() : res.sendStatus(404);
+}
+const rootRead = [/^\/?$/];
+const dashboardAccess = [authMiddleware, loadViewPermissions, requireViewPermission("dashboard")];
+const reportAccess = [authMiddleware, loadViewPermissions, requireViewPermission("reports")];
+app.get("/api/reports/salespeople/:id", ...reportAccess, getSalespersonReportDetail);
+app.use("/api/dashboard/leads", ...dashboardAccess, viewReads([...rootRead, /^\/team\/?$/, /^\/team\/[a-f\d]{24}\/?$/i]), leadRoutes);
+app.use("/api/dashboard/users", ...dashboardAccess, viewReads(rootRead), userRoutes);
+app.use("/api/dashboard/quotations", ...dashboardAccess, viewReads(rootRead), quotationRoutes);
+app.use("/api/reports/leads", ...reportAccess, viewReads(rootRead), leadRoutes);
+app.use("/api/reports/users", ...reportAccess, viewReads(rootRead), userRoutes);
 module.exports = app;

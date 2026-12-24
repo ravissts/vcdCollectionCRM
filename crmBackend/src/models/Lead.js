@@ -57,6 +57,11 @@ const leadSchema = new mongoose.Schema(
       type: String,
       trim: true,
     },
+    requirementDescriptionI18n: {
+      sourceLanguage: { type: String, enum: ["en", "zh-CN"] },
+      en: { type: String, trim: true },
+      zhCN: { type: String, trim: true },
+    },
 
     // Lead Requirement Management
     requirements: {
@@ -248,9 +253,12 @@ const leadSchema = new mongoose.Schema(
       ref: "User",
     },
 
+    assignmentWorkspace: { type: mongoose.Schema.Types.ObjectId, default: null },
+
    leadStatus: {
   type: String,
   enum: [
+    "Pending",
     "New",
     "Assigned",
     "Contacted",
@@ -265,6 +273,7 @@ const leadSchema = new mongoose.Schema(
     "Follow-up",
     "Won",
     "Lost",
+    "Closed",
     "On Hold",
   ],
   default: "New",

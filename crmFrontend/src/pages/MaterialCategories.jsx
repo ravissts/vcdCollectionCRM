@@ -1,5 +1,8 @@
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
+import { useTranslation } from "react-i18next";
+import { categoryLabel } from "../components/materials/categoryLabel";
+import { localizeMaterialValidity, materialMessage } from "../components/materials/materialUi";
 import {
   Search,
   Plus,
@@ -32,6 +35,7 @@ const buttonClass =
 
 const initialCategoryForm = {
   categoryName: "",
+  categoryNameZhCN: "",
 };
 
 const initialSubcategoryForm = {
@@ -39,6 +43,16 @@ const initialSubcategoryForm = {
 };
 
 function MaterialCategories({ user }) {
+  const { t, i18n } = useTranslation();
+  const categoryFormRef = useRef(null);
+  const subcategoryFormRef = useRef(null);
+  useEffect(() => {
+    for (const form of [categoryFormRef.current, subcategoryFormRef.current]) {
+      for (const field of Array.from(form?.elements || [])) {
+        if (field.validity?.customError) localizeMaterialValidity(field, t);
+      }
+    }
+  }, [t]);
   const isAdmin = user?.role === "Admin";
 
   const [categories, setCategories] = useState([]);
@@ -115,10 +129,11 @@ function MaterialCategories({ user }) {
               categoryId: category._id,
               data: subResponse?.data || [],
             };
-          } catch {
+          } catch (err) {
             return {
               categoryId: category._id,
               data: [],
+              error: err.message || "Unable to load subcategories.",
             };
           }
         })
@@ -131,6 +146,8 @@ function MaterialCategories({ user }) {
       });
 
       setSubcategoriesByCategory(groupedSubcategories);
+      const failed = results.find((item) => item.error);
+      if (failed) setError(failed.error);
     } catch (err) {
       setError(err.message || "Unable to load categories.");
     } finally {
@@ -170,6 +187,7 @@ function MaterialCategories({ user }) {
       category
         ? {
             categoryName: category.categoryName || "",
+            categoryNameZhCN: category.translations?.categoryName?.zhCN || "",
           }
         : initialCategoryForm
     );
@@ -188,6 +206,7 @@ function MaterialCategories({ user }) {
 
       const categoryData = {
         categoryName: categoryForm.categoryName.trim(),
+        translations: { categoryName: { zhCN: categoryForm.categoryNameZhCN.trim() } },
       };
 
       if (editingCategory) {
@@ -231,7 +250,7 @@ function MaterialCategories({ user }) {
   // Delete category
   const handleDeleteCategory = async (category) => {
     const confirmed = window.confirm(
-      `Delete "${category.categoryName}"?`
+      t("materialUi.confirmDelete", { name: category.categoryName })
     );
 
     if (!confirmed) return;
@@ -351,7 +370,7 @@ function MaterialCategories({ user }) {
   // Delete subcategory
   const handleDeleteSubcategory = async (subcategory, categoryId) => {
     const confirmed = window.confirm(
-      `Delete "${subcategory.subcategoryName}"?`
+      t("materialUi.confirmDelete", { name: subcategory.subcategoryName })
     );
 
     if (!confirmed) return;
@@ -376,11 +395,11 @@ function MaterialCategories({ user }) {
       <div className="mb-6 flex flex-wrap items-center justify-between gap-3">
         <div>
           <h1 className="text-xl font-semibold text-[#252525]">
-            Material Categories
+            {t("materialUi.categoriesTitle")}
           </h1>
 
           <p className="mt-1 text-sm text-[#858078]">
-            Manage material categories and subcategories.
+            {t("materialUi.categoriesDescription")}
           </p>
         </div>
 
@@ -388,10 +407,10 @@ function MaterialCategories({ user }) {
           <button
             type="button"
             onClick={() => openCategoryModal()}
-            className="inline-flex items-center gap-2 rounded-lg bg-[#252525] px-4 py-2.5 text-sm font-medium text-white hover:bg-[#3A3A3A]"
+            className="inline-flex items-center gap-2 rounded-lg bg-[#252525] px-4 py-2.5 text-sm font-medium text-white"
           >
             <Plus size={16} />
-            Add Category
+            {t("materialUi.addCategory")}
           </button>
         )}
       </div>
@@ -399,14 +418,14 @@ function MaterialCategories({ user }) {
       {/* Error Message */}
       {error && (
         <div className="mb-4 rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">
-          {error}
+          {materialMessage(t, error)}
         </div>
       )}
 
       {/* Success Message */}
       {notice && (
         <div className="mb-4 rounded-lg border border-green-200 bg-green-50 px-4 py-3 text-sm text-green-700">
-          {notice}
+          {materialMessage(t, notice)}
         </div>
       )}
 
@@ -416,7 +435,7 @@ function MaterialCategories({ user }) {
         <div className="border-b border-[#E4E0D8] p-4">
           <div className="mb-3 flex flex-wrap items-center justify-between gap-3">
             <h2 className="font-semibold text-[#252525]">
-              Categories ({filteredCategories.length})
+              {t("materialUi.categoriesCount", { count: filteredCategories.length })}
             </h2>
           </div>
 
@@ -430,7 +449,7 @@ function MaterialCategories({ user }) {
               <input
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
-                placeholder="Search category..."
+                placeholder={t("materialUi.searchCategory")}
                 className={`${inputClass} pl-9`}
               />
             </div>
@@ -440,20 +459,20 @@ function MaterialCategories({ user }) {
               onChange={(e) => setStatusFilter(e.target.value)}
               className={inputClass}
             >
-              <option value="All">All Status</option>
-              <option value="Active">Active</option>
-              <option value="Inactive">Inactive</option>
+              <option value="All">{t("materialUi.allStatus")}</option>
+              <option value="Active">{t("materials.active")}</option>
+              <option value="Inactive">{t("materials.inactive")}</option>
             </select>
           </div>
         </div>
 
         {loading ? (
           <p className="p-8 text-center text-sm text-[#858078]">
-            Loading categories...
+            {t("materialUi.loadingCategories")}
           </p>
         ) : filteredCategories.length === 0 ? (
           <p className="p-8 text-center text-sm text-[#858078]">
-            No categories found.
+            {t("materialUi.noCategories")}
           </p>
         ) : (
           <div className="divide-y divide-[#E4E0D8]">
@@ -472,7 +491,7 @@ function MaterialCategories({ user }) {
                         type="button"
                         onClick={() => toggleCategory(category._id)}
                         className="rounded-md p-1 text-[#858078] hover:bg-[#F1EEE7]"
-                        title={isExpanded ? "Collapse" : "Expand"}
+                        title={t(isExpanded ? "materialUi.collapse" : "materialUi.expand")}
                       >
                         {isExpanded ? (
                           <ChevronDown size={19} />
@@ -487,11 +506,11 @@ function MaterialCategories({ user }) {
 
                       <div className="min-w-0">
                         <p className="truncate text-sm font-semibold text-[#252525]">
-                          {category.categoryName}
+                          {categoryLabel(category, i18n.resolvedLanguage)}
                         </p>
 
                         <p className="mt-1 text-xs text-[#858078]">
-                          {categorySubcategories.length} Subcategories
+                          {t("materialUi.subcategoriesCount", { count: categorySubcategories.length })}
                         </p>
                       </div>
 
@@ -502,7 +521,7 @@ function MaterialCategories({ user }) {
                             : "bg-gray-100 text-gray-600"
                         }`}
                       >
-                        {category.status}
+                        {category.status === "Active" ? t("materials.active") : category.status === "Inactive" ? t("materials.inactive") : category.status}
                       </span>
                     </div>
 
@@ -512,15 +531,15 @@ function MaterialCategories({ user }) {
                           <button
                             type="button"
                             onClick={() => openSubcategoryModal(category)}
-                            className="inline-flex items-center gap-1.5 rounded-lg bg-[#252525] px-3 py-2 text-xs font-medium text-white hover:bg-[#3A3A3A]"
+                            className="inline-flex items-center gap-1.5 rounded-lg bg-[#252525] px-3 py-2 text-xs font-medium text-white"
                           >
                             <Plus size={14} />
-                            Add Subcategory
+                            {t("materialUi.addSubcategory")}
                           </button>
 
                           <button
                             type="button"
-                            title="Edit category"
+                            title={t("materialUi.editCategory")}
                             onClick={() => openCategoryModal(category)}
                             className="rounded-md p-2 text-[#777168] hover:bg-[#E9E1D1]"
                           >
@@ -529,7 +548,7 @@ function MaterialCategories({ user }) {
 
                           <button
                             type="button"
-                            title="Activate / Deactivate"
+                            title={t("materialUi.toggleStatus")}
                             onClick={() => handleCategoryStatus(category)}
                             className="rounded-md p-2 text-[#777168] hover:bg-[#E9E1D1]"
                           >
@@ -538,7 +557,7 @@ function MaterialCategories({ user }) {
 
                           <button
                             type="button"
-                            title="Delete category"
+                            title={t("materialUi.deleteCategory")}
                             onClick={() => handleDeleteCategory(category)}
                             className="rounded-md p-2 text-red-500 hover:bg-red-50"
                           >
@@ -554,12 +573,12 @@ function MaterialCategories({ user }) {
                     <div className="ml-5 mt-4 border-l-2 border-[#E9E1D1] pl-4 md:ml-8 md:pl-5">
                       {loadingSubcategories[category._id] ? (
                         <p className="py-3 text-sm text-[#858078]">
-                          Loading subcategories...
+                          {t("materialUi.loadingSubcategories")}
                         </p>
                       ) : categorySubcategories.length === 0 ? (
                         <div className="rounded-lg border border-dashed border-[#E4E0D8] bg-[#FAF8F3] p-4">
                           <p className="text-sm text-[#858078]">
-                            No subcategories added yet.
+                            {t("materialUi.noSubcategories")}
                           </p>
 
                           {isAdmin && (
@@ -568,7 +587,7 @@ function MaterialCategories({ user }) {
                               onClick={() => openSubcategoryModal(category)}
                               className="mt-2 text-sm font-medium text-[#8B713E] hover:underline"
                             >
-                              + Add first subcategory
+                              {t("materialUi.addFirstSubcategory")}
                             </button>
                           )}
                         </div>
@@ -596,7 +615,7 @@ function MaterialCategories({ user }) {
                                         : "bg-gray-100 text-gray-600"
                                     }`}
                                   >
-                                    {subcategory.status}
+                                    {subcategory.status === "Active" ? t("materials.active") : subcategory.status === "Inactive" ? t("materials.inactive") : subcategory.status}
                                   </span>
                                 </div>
                               </div>
@@ -605,7 +624,7 @@ function MaterialCategories({ user }) {
                                 <div className="flex shrink-0 items-center gap-1">
                                   <button
                                     type="button"
-                                    title="Edit subcategory"
+                                    title={t("materialUi.editSubcategory")}
                                     onClick={() =>
                                       openSubcategoryModal(
                                         category,
@@ -619,7 +638,7 @@ function MaterialCategories({ user }) {
 
                                   <button
                                     type="button"
-                                    title="Activate / Deactivate"
+                                    title={t("materialUi.toggleStatus")}
                                     onClick={() =>
                                       handleSubcategoryStatus(
                                         subcategory,
@@ -633,7 +652,7 @@ function MaterialCategories({ user }) {
 
                                   <button
                                     type="button"
-                                    title="Delete subcategory"
+                                    title={t("materialUi.deleteSubcategory")}
                                     onClick={() =>
                                       handleDeleteSubcategory(
                                         subcategory,
@@ -663,15 +682,18 @@ function MaterialCategories({ user }) {
       {categoryModal && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4">
           <form
+            ref={categoryFormRef}
             onSubmit={handleCategorySubmit}
+            onInvalid={(event) => localizeMaterialValidity(event.target, t)}
+            onInput={(event) => event.target.setCustomValidity?.("")}
             className="w-full max-w-md rounded-xl bg-[#FFFEFA] p-5 shadow-xl"
           >
             <h3 className="mb-4 text-lg font-semibold text-[#252525]">
-              {editingCategory ? "Edit Category" : "Add Category"}
+              {t(editingCategory ? "materialUi.editCategoryTitle" : "materialUi.addCategory")}
             </h3>
 
             <label className="mb-1 block text-sm font-medium text-[#555149]">
-              Category Name *
+              {t("materialUi.categoryName")} *
             </label>
 
             <input
@@ -684,8 +706,11 @@ function MaterialCategories({ user }) {
                 })
               }
               className={inputClass}
-              placeholder="Enter category name"
+              placeholder={t("materialUi.enterCategory")}
             />
+
+            <label className="mb-1 mt-4 block text-sm font-medium text-[#555149]" htmlFor="category-name-zh">{t("materialUi.chineseCategoryName")}</label>
+            <input id="category-name-zh" value={categoryForm.categoryNameZhCN} onChange={(event) => setCategoryForm({ ...categoryForm, categoryNameZhCN: event.target.value })} className={inputClass} />
 
             <div className="mt-5 flex justify-end gap-2">
               <button
@@ -694,7 +719,7 @@ function MaterialCategories({ user }) {
                 className={buttonClass}
                 disabled={saving}
               >
-                Cancel
+                {t("common.cancel")}
               </button>
 
               <button
@@ -702,7 +727,7 @@ function MaterialCategories({ user }) {
                 disabled={saving}
                 className="rounded-lg bg-[#252525] px-4 py-2 text-sm font-medium text-white disabled:opacity-50"
               >
-                {saving ? "Saving..." : "Save Category"}
+                {saving ? t("common.saving") : t("materialUi.saveCategory")}
               </button>
             </div>
           </form>
@@ -714,21 +739,22 @@ function MaterialCategories({ user }) {
       {subcategoryModal && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4">
           <form
+            ref={subcategoryFormRef}
             onSubmit={handleSubcategorySubmit}
+            onInvalid={(event) => localizeMaterialValidity(event.target, t)}
+            onInput={(event) => event.target.setCustomValidity?.("")}
             className="w-full max-w-md rounded-xl bg-[#FFFEFA] p-5 shadow-xl"
           >
             <h3 className="mb-1 text-lg font-semibold text-[#252525]">
-              {editingSubcategory
-                ? "Edit Subcategory"
-                : "Add Subcategory"}
+              {t(editingSubcategory ? "materialUi.editSubcategoryTitle" : "materialUi.addSubcategory")}
             </h3>
 
             <p className="mb-4 text-sm text-[#858078]">
-              Category: {subcategoryParentCategory?.categoryName}
+              {t("materialUi.categoryLabel")}: {subcategoryParentCategory && categoryLabel(subcategoryParentCategory, i18n.resolvedLanguage)}
             </p>
 
             <label className="mb-1 block text-sm font-medium text-[#555149]">
-              Subcategory Name *
+              {t("materialUi.subcategoryName")} *
             </label>
 
             <input
@@ -741,7 +767,7 @@ function MaterialCategories({ user }) {
                 })
               }
               className={inputClass}
-              placeholder="Enter subcategory name"
+              placeholder={t("materialUi.enterSubcategory")}
             />
 
             <div className="mt-5 flex justify-end gap-2">
@@ -756,7 +782,7 @@ function MaterialCategories({ user }) {
                 className={buttonClass}
                 disabled={saving}
               >
-                Cancel
+                {t("common.cancel")}
               </button>
 
               <button
@@ -764,7 +790,7 @@ function MaterialCategories({ user }) {
                 disabled={saving}
                 className="rounded-lg bg-[#252525] px-4 py-2 text-sm font-medium text-white disabled:opacity-50"
               >
-                {saving ? "Saving..." : "Save Subcategory"}
+                {saving ? t("common.saving") : t("materialUi.saveSubcategory")}
               </button>
             </div>
           </form>

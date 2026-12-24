@@ -10,6 +10,8 @@ const followUpSchema = new mongoose.Schema(
       required: [true, "Lead is required"],
     },
 
+    assignmentWorkspace: { type: mongoose.Schema.Types.ObjectId, default: null },
+
     // Follow-up create karne wala Sales Executive
     createdBy: {
       type: mongoose.Schema.Types.ObjectId,

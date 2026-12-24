@@ -1,5 +1,8 @@
 const Lead = require("../models/Lead");
 const LeadImportHistory = require("../models/LeadImportHistory");
+const LeadActivity = require("../models/LeadActivity");
+const notificationEvents = require("../services/notificationEvents");
+const mongoose = require("mongoose");
 const {
   createTemplate,
   normalizeMobile,
@@ -8,7 +11,8 @@ const {
 
 let pendingImport = Promise.resolve();
 
-async function saveRows(rows, summary) {
+async function saveRows(rows, summary, actorId) {
+  await notificationEvents.ensureNotificationIndexes();
   const mobiles = new Set();
   const emails = new Set();
   const contacts = Lead.find().select("mobileNumber emailAddress -_id").lean().cursor();
@@ -39,7 +43,18 @@ async function saveRows(rows, summary) {
       while (true) {
         lead.leadNumber = `LD-${String(nextNumber).padStart(5, "0")}`;
         try {
-          await lead.save();
+          await Lead.db.transaction(async (session) => {
+            if (!lead.assignmentWorkspace) lead.assignmentWorkspace = new mongoose.Types.ObjectId();
+            lead.leadStatus = "New";
+            await lead.save({ session });
+            const events = [{ eventKey: `lead-created:${lead._id}`, title: "New Lead Created", message: `New lead ${lead.customerName} created.`, recordType: "lead", recordId: lead._id, recordNumber: lead.leadNumber }];
+            if (lead.assignedSalesPerson) {
+              const [assignmentActivity] = await LeadActivity.create([{ leadId: lead._id, assignmentWorkspace: lead.assignmentWorkspace, performedBy: actorId, action: "LEAD_ASSIGNED", changes: [{ field: "assignedSalesPerson", oldValue: null, newValue: String(lead.assignedSalesPerson) }], description: "Lead assigned at creation" }], { session });
+              events.push({ eventKey: `lead-assignment:${assignmentActivity._id}`, title: "Lead Assigned", message: `Lead ${lead.customerName} assigned.`, recordType: "lead", recordId: lead._id, recordNumber: lead.leadNumber, assignmentWorkspace: lead.assignmentWorkspace });
+            }
+            await notificationEvents.notifyAdminsInTransaction(events, session);
+            if (lead.assignedSalesPerson) await notificationEvents.notifySalesExecutiveInTransaction(events.filter((event) => event.title === "Lead Assigned"), lead.assignedSalesPerson, session);
+          });
           nextNumber++;
           break;
         } catch (error) {
@@ -73,7 +88,7 @@ const importLeads = async (req, res) => {
 
   const summary = { totalRows: rows.length, imported: 0, failed: 0, duplicates: 0, errors: [] };
   // A queued import checks for duplicates after the preceding import has saved its leads.
-  const importJob = pendingImport.then(() => saveRows(rows, summary));
+  const importJob = pendingImport.then(() => saveRows(rows, summary, req.user.id));
   pendingImport = importJob.catch(() => {});
 
   try {

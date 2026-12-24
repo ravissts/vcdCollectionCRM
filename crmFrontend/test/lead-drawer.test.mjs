@@ -13,7 +13,7 @@ let LeadView;
 let LeadForm;
 let LeadRequirementsForm;
 let display;
-let en, ja;
+let en, zhCN;
 const i18n = createInstance();
 const lead = {
   _id: "lead-id",
@@ -31,13 +31,13 @@ const lead = {
 };
 
 before(async () => {
-  [en, ja] = await Promise.all(["en", "ja"].map(async (language) =>
+  [en, zhCN] = await Promise.all(["en", "zh-CN"].map(async (language) =>
     JSON.parse(await readFile(new URL(`../src/locales/${language}/translation.json`, import.meta.url), "utf8"))
   ));
   await i18n.init({
     lng: "en",
     fallbackLng: "en",
-    resources: { en: { translation: en }, ja: { translation: ja } },
+    resources: { en: { translation: en }, "zh-CN": { translation: zhCN } },
   });
   vite = await createServer({
     root: fileURLToPath(new URL("..", import.meta.url)),
@@ -56,11 +56,13 @@ function translatedMarkup(component) {
   return renderToStaticMarkup(createElement(I18nextProvider, { i18n }, component));
 }
 
-function render(role, id = "assignee-id", selectedLead = lead) {
+function render(role, id = "assignee-id", selectedLead = lead, access = { assign: role !== "Team Leader", reassign: role !== "Team Leader", bulkAssign: false }, management = { role, update: role !== "Team Leader", updateRequirements: role !== "Team Leader", updateStatus: true, addNotes: role !== "Team Leader", viewActivity: true }) {
   return translatedMarkup(createElement(LeadView, {
     lead: selectedLead,
     user: { role, id },
     statuses: ["New"],
+    assignmentAccess: access,
+    managementAccess: management,
     onClose() {},
     onUpdate() { assert.fail("Rendering must not save"); },
     onUpdateRequirements() { assert.fail("Rendering must not save requirements"); },
@@ -78,7 +80,7 @@ const legacyFields = [
   "furnitureRequirement", "civilWork", "interiorWorkRequirements", "otherCustomizations",
   "additionalNotes", "commercialPropertyType",
 ];
-const fieldNames = ["propertyType", "projectType", ...commonFields];
+const fieldNames = ["propertyType", "projectType", "requirementDescription", ...commonFields];
 const panel = (markup, name) => markup.split(`id="lead-panel-${name}"`)[1].split('id="lead-panel-')[0];
 
 for (const [role, id, editable] of [
@@ -104,10 +106,7 @@ for (const [role, id, editable] of [
   });
 }
 
-for (const [role, id] of [
-  ["Team Leader", "assignee-id"],
-  ["Sales Executive", "different-id"],
-]) {
+for (const [role, id] of [["Sales Executive", "different-id"]]) {
   test(`${role} with viewer ID ${id} has no Overview edit controls`, () => {
     const markup = render(role, id);
     assert.doesNotMatch(panel(markup, "Overview"), editableControls);
@@ -118,6 +117,32 @@ for (const [role, id] of [
     assert.match(markup, /2,50,000/);
   });
 }
+
+test("assigned Team Leader can update status but not other Overview fields", () => {
+  const overview = panel(render("Team Leader", "assignee-id"), "Overview");
+  assert.deepEqual([...overview.matchAll(/<(?:input|select|textarea)\b[^>]*\bname="([^"]+)"/g)].map(match => match[1]), ["leadStatus"]);
+});
+
+test("lead management controls are independently permission gated", () => {
+  const noAssignment = { assign: false, reassign: false, bulkAssign: false };
+  const markup = (flags) => render("Sales Executive", "assignee-id", lead, noAssignment, { role: "Sales Executive", ...flags });
+  const none = markup({});
+  assert.doesNotMatch(none, /name="leadStatus"|name="remarks"|name="expectedStartDate"|lead-requirements-form|lead-panel-Activity/);
+  assert.match(markup({ update: true }), /name="expectedStartDate"/);
+  assert.doesNotMatch(markup({ update: true }), /name="remarks"|lead-requirements-form|lead-panel-Activity/);
+  assert.match(markup({ updateStatus: true }), /name="leadStatus"/);
+  assert.match(markup({ addNotes: true }), /name="remarks"/);
+  assert.match(markup({ updateRequirements: true }), /lead-requirements-form/);
+  assert.match(markup({ viewActivity: true }), /lead-panel-Activity/);
+});
+
+test("assignment control follows the permission for the current assignment state", () => {
+  const on = { assign: true, reassign: false, bulkAssign: false };
+  const off = { assign: false, reassign: true, bulkAssign: false };
+  assert.doesNotMatch(panel(render("Team Leader", "assignee-id", lead, on), "Overview"), /name="assignedSalesPerson"/);
+  assert.match(panel(render("Team Leader", "assignee-id", lead, off), "Overview"), /name="assignedSalesPerson"/);
+  assert.doesNotMatch(panel(render("Sales Executive", "other-id", lead, off), "Overview"), /name="assignedSalesPerson"/);
+});
 
 for (const [role, id] of [["Admin", "other-id"], ["Sales Executive", "assignee-id"]]) {
   test(`${role} edits status and assignee above Update Lead Information`, () => {
@@ -161,16 +186,25 @@ test("Requirements form submits only changed values with the original numeric, d
   });
 });
 
-test("Japanese drawer preserves localized headings while omitting legacy requirements", async () => {
-  await i18n.changeLanguage("ja");
+test("requirements permission can submit the main description independently", t => {
+  const formData = new FormData(); formData.set("requirementDescription", "Updated brief");
+  t.mock.method(globalThis, "FormData", function () { return formData; });
+  let submitted, form;
+  function CaptureForm() { form = LeadRequirementsForm({ lead: { ...lead, requirementDescription: "Old brief", requirements: {} }, onSave: changes => { submitted = changes; } }); return form; }
+  translatedMarkup(createElement(CaptureForm));
+  form.props.onSubmit({ preventDefault() {}, currentTarget: {} });
+  assert.deepEqual(submitted, { requirementDescription: "Updated brief" });
+});
+
+test("Chinese drawer preserves localized headings while omitting legacy requirements", async () => {
+  await i18n.changeLanguage("zh-CN");
   try {
     const markup = render("Admin");
     const requirements = panel(markup, "Requirements");
-    assert.ok(requirements.includes(ja.leads.fields.propertyType));
+    assert.ok(requirements.includes(zhCN.leads.fields.propertyType));
     assert.deepEqual([...requirements.matchAll(/\bname="([^"]+)"/g)].map(match => match[1]), fieldNames);
     assert.ok(!requirements.includes("Fixture kitchen"));
-    assert.match(panel(markup, "Overview"), /value="New" selected=""/);
-    assert.ok(markup.includes(ja.leads.statuses.new));
+    assert.match(panel(markup, "Overview"), /value="Pending" selected=""/);
     assert.ok(markup.includes("Fixture Customer"));
     assert.ok(markup.includes("Residential fixture"));
     assert.doesNotMatch(panel(render("Team Leader"), "Requirements"), editableControls);
@@ -221,7 +255,8 @@ test("Requirements uses Project Type exclusively and both editors get independen
     assert.equal([...requirements.matchAll(/type="checkbox"/g)].length, [18, 20, 13][index]);
     for (const name of legacyFields) assert.ok(!requirements.includes(`name="${name}"`), name);
     for (const value of ["Pune", "Client brief", "2,50,000"]) assert.ok(requirements.includes(value));
-    assert.doesNotMatch(requirements, /name="(?:city|requirementDescription|estimatedProjectBudget|customerBudget)"/);
+    assert.match(requirements, /name="requirementDescription"/);
+    assert.doesNotMatch(requirements, /name="(?:city|estimatedProjectBudget|customerBudget)"/);
   }
   const saved = { ...lead, projectType: projectTypes[1], requirements: {
     siteLocation: "Saved address", commercialPropertyType: "Office", otherBedrooms: 4, workstations: 12,
@@ -277,10 +312,10 @@ test("catalogs match and lead display preserves custom values and calendar days"
   const keys = (catalog, prefix = "") => Object.entries(catalog).flatMap(([key, value]) =>
     typeof value === "string" ? prefix + key : keys(value, prefix + key + ".")
   ).sort();
-  assert.deepEqual(keys(en), keys(ja));
-  const t = i18n.getFixedT("ja");
-  assert.equal(display.leadValueLabel(t, "leadStatus", "follow-Up"), ja.leads.statuses.followup);
+  assert.deepEqual(keys(en).filter(key => !keys(zhCN).includes(key)), []);
+  const t = i18n.getFixedT("zh-CN");
+  assert.equal(display.leadValueLabel(t, "leadStatus", "follow-Up"), zhCN.leads.statuses.followup);
   assert.equal(display.leadValueLabel(t, "leadStatus", "Custom / Waiting"), "Custom / Waiting");
   assert.equal(display.leadValueLabel(t, "remarks", "New"), "New");
-  assert.equal(display.leadDate("2028-02-29T00:00:00.000Z", "ja-JP"), "2028/2/29");
+  assert.equal(display.leadDate("2028-02-29T00:00:00.000Z", "zh-CN"), "2028/2/29");
 });

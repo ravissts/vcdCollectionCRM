@@ -8,6 +8,8 @@ const Material = require("../src/models/Material");
 const response = () => ({ status(code) { this.code = code; return this; }, json(body) { this.body = body; return this; } });
 
 test("quotation saves independent converted measurements and recalculates edits", async (context) => {
+  context.mock.method(require("../src/services/notificationEvents"), "ensureNotificationIndexes", async () => {});
+  context.mock.method(require("../src/services/notificationEvents"), "notifyAdminsInTransaction", async () => {});
   const id = new mongoose.Types.ObjectId();
   context.mock.method(Quotation.db, "transaction", async (callback) => callback({}));
   context.mock.method(Material, "find", () => ({ lean: async () => [{ _id: id, materialName: "Board", materialCategory: "Boards", purchasePrice: 10, gstRate: 0 }] }));

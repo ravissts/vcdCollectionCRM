@@ -3,6 +3,7 @@ import { useTranslation } from "react-i18next";
 import { getMaterialById } from "../../services/materialService";
 import { getMeasurementConfigurationById } from "../../services/materialCategoryService";
 import MaterialForm from "./MaterialForm";
+import { materialMessage, materialUnitLabel } from "./materialUi";
 
 const currency = new Intl.NumberFormat("en-IN", { style: "currency", currency: "INR" });
 
@@ -25,7 +26,7 @@ function DetailsSection({ title, entries }) {
   return <section className="space-y-3"><h3 className="font-semibold text-[#252525]">{title}</h3><dl className="grid gap-4 text-sm sm:grid-cols-2">{entries.map(([label, value]) => <div key={label} className="min-w-0"><dt className="text-[#858078] [overflow-wrap:anywhere]">{label}</dt><dd className="mt-1 whitespace-pre-wrap text-[#252525] [overflow-wrap:anywhere]">{display(value)}</dd></div>)}</dl></section>;
 }
 
-export default function MaterialDetailsModal({ materialId, onClose, categories, initialEdit = false, onUpdated }) {
+export default function MaterialDetailsModal({ materialId, onClose, initialEdit = false, onUpdated }) {
   const { t, i18n } = useTranslation();
   const dialogRef = useRef(null);
   const [material, setMaterial] = useState(null);
@@ -71,19 +72,19 @@ export default function MaterialDetailsModal({ materialId, onClose, categories, 
       const field = measurementConfig?.fields?.find((item) => item.fieldKey === key);
       return [field ? `${field.label}${field.unit ? ` (${field.unit})` : ""}` : key, value];
     }),
-    ...(material.calculatedMeasurement != null ? [["Calculated measurement", `${material.calculatedMeasurement}${material.measurementResultUnit ? ` ${material.measurementResultUnit}` : ""}`]] : []),
-    [t("materials.unit"), material.unitOfMeasurement],
-  ] : [[t("materials.thickness"), material?.thickness], [t("materials.length"), material?.length], [t("materials.width"), material?.width], ...(material?.calculatedMeasurement != null ? [["Calculated measurement", `${material.calculatedMeasurement}${material.measurementResultUnit ? ` ${material.measurementResultUnit}` : ""}`]] : []), [t("materials.unit"), material?.unitOfMeasurement]];
+    ...(material.calculatedMeasurement != null ? [[t("materialUi.calculatedMeasurement"), `${material.calculatedMeasurement}${material.measurementResultUnit ? ` ${materialUnitLabel(t, material.measurementResultUnit)}` : ""}`]] : []),
+    [t("materials.unit"), materialUnitLabel(t, material.unitOfMeasurement)],
+  ] : [[t("materials.thickness"), material?.thickness], [t("materials.length"), material?.length], [t("materials.width"), material?.width], ...(material?.calculatedMeasurement != null ? [[t("materialUi.calculatedMeasurement"), `${material.calculatedMeasurement}${material.measurementResultUnit ? ` ${materialUnitLabel(t, material.measurementResultUnit)}` : ""}`]] : []), [t("materials.unit"), materialUnitLabel(t, material?.unitOfMeasurement)]];
 
   return (
     <dialog ref={dialogRef} aria-labelledby="material-details-title" onCancel={(event) => { event.preventDefault(); if (!editing || !material) onClose(); }} className="fixed inset-y-0 left-auto right-0 m-0 h-dvh max-h-none w-full max-w-[760px] overflow-y-auto border-l border-[#E4E0D8] bg-[#FFFEFA] p-0 text-[#252525] shadow-xl backdrop:bg-black/50">
       <div className="flex items-start justify-between gap-4 border-b border-[#E4E0D8] px-5 py-4"><div className="min-w-0"><h2 id="material-details-title" className="text-lg font-semibold [overflow-wrap:anywhere]">{material?.materialName || t("materials.detailsTitle")}</h2><p className="mt-1 text-sm text-[#858078] [overflow-wrap:anywhere]">{display(material?.materialId)} · {display(status)}</p></div>{(!editing || !material) && <button type="button" aria-label={t("materials.close")} onClick={onClose} className="rounded px-2 py-1 text-xl">×</button>}</div>
-      {editing && material && !loading && !error ? <MaterialForm embedded categories={categories} material={material} onCancel={() => setEditing(false)} onCreated={(updated) => { setMaterial(updated); setEditing(false); onUpdated(); }} /> : <>
+      {editing && material && !loading && !error ? <MaterialForm embedded material={material} onCancel={() => setEditing(false)} onCreated={(updated) => { setMaterial(updated); setEditing(false); onUpdated(); }} /> : <>
       <div className="space-y-6 p-5">
-        {loading ? <p role="status" className="text-sm text-[#858078]">{t("materials.detailsLoading")}</p> : error ? <p role="alert" className="rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-700">{t("materials.detailsError")} {error}</p> : !material ? <p className="text-sm text-[#858078]">{t("materials.detailsEmpty")}</p> : <>
+        {loading ? <p role="status" className="text-sm text-[#858078]">{t("materials.detailsLoading")}</p> : error ? <p role="alert" className="rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-700">{t("materials.detailsError")} {materialMessage(t, error)}</p> : !material ? <p className="text-sm text-[#858078]">{t("materials.detailsEmpty")}</p> : <>
           <DetailsSection title={t("materials.basicInformation")} entries={[[t("materials.id"), material.materialId], [t("materials.name"), material.materialName], [t("materials.category"), material.materialCategory], [t("materials.subcategory"), material.materialSubcategory], [t("materials.brand"), material.brandName], [t("materials.manufacturer"), material.manufacturer]]} />
           <DetailsSection title={t("materials.dimensions")} entries={dimensionEntries} />
-          {measurementConfigError && <p role="status" className="text-sm text-[#858078]">Measurement labels are unavailable; saved field keys are shown.</p>}
+          {measurementConfigError && <p role="status" className="text-sm text-[#858078]">{t("materialUi.measurementLabelsUnavailable")}</p>}
           <DetailsSection title={t("materials.pricing")} entries={[[t("materials.purchasePrice"), price(material.purchasePrice)], [t("materials.sellingPrice"), price(material.sellingPrice)], [t("materials.gstRate"), material.gstRate == null || material.gstRate === "" ? "-" : `${material.gstRate}%`]]} />
           <DetailsSection title={t("materials.otherInformation")} entries={[[t("materials.status"), status], [t("materials.createdBy"), creator], [t("materials.createdAt"), date(material.createdAt, i18n.language)], [t("materials.updatedAt"), date(material.updatedAt, i18n.language)]]} />
         </>}

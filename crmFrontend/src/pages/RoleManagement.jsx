@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { useTranslation } from "react-i18next";
 import PageHeader from "../layouts/PageHeader";
 import RoleActions from "../components/roles/RoleActions";
 import RoleForm, { RoleDetails } from "../components/roles/RoleForm";
@@ -7,6 +8,7 @@ import { createRole, getAllRoles, getRole, updateRole, updateRoleStatus } from "
 const actionClass = "rounded-md border border-[#E4E0D8] px-3 py-1.5 text-sm font-medium text-[#555149] enabled:hover:bg-[#F3F0E7] disabled:opacity-50";
 
 export default function RoleManagement() {
+  const { t } = useTranslation();
   const [roles, setRoles] = useState(null);
   const [screen, setScreen] = useState(null);
   const [openRoleId, setOpenRoleId] = useState(null);
@@ -95,8 +97,8 @@ export default function RoleManagement() {
   return (
     <div className="space-y-4">
       <PageHeader
-        title="Role & Permissions"
-        buttonText={roles && !screen && !pending ? "Add New Role" : undefined}
+        title={t("navigation.rolePermissions")}
+        buttonText={roles && !screen && !pending ? t("roleUi.Add New Role") : undefined}
         onButtonClick={() => {
           setOpenRoleId(null);
           setError("");
@@ -105,17 +107,17 @@ export default function RoleManagement() {
         }}
       />
 
-      {error && <p role="alert" className="rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">{error}</p>}
-      {notice && <p role="status" className="rounded-lg border border-[#E4E0D8] bg-[#FFFEFA] px-4 py-3 text-sm text-[#252525]">{notice}</p>}
+      {error && <p role="alert" className="rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">{t("roleUi.messages", { returnObjects: true })[error] || error}</p>}
+      {notice && <p role="status" className="rounded-lg border border-[#E4E0D8] bg-[#FFFEFA] px-4 py-3 text-sm text-[#252525]">{t("roleUi.messages", { returnObjects: true })[notice] || notice}</p>}
 
       {screen?.mode === "view" && <RoleDetails role={screen.role} onBack={closeScreen} />}
       {screen && screen.mode !== "view" && (
         <RoleForm role={screen.role} onSave={handleSave} saving={pending === "save"} onCancel={closeScreen} />
       )}
       {!screen && (
-        <section aria-label="Roles" className="rounded-xl border border-[#E4E0D8] bg-[#FFFEFA] shadow-sm">
+        <section aria-label={t("roleUi.Roles")} className="rounded-xl border border-[#E4E0D8] bg-[#FFFEFA] shadow-sm">
           {loading ? (
-            <p role="status" className="p-6 text-sm text-[#858078]">Loading roles...</p>
+            <p role="status" className="p-6 text-sm text-[#858078]">{t("roleUi.loading")}</p>
           ) : !roles ? (
             <div className="p-5">
               <button type="button" className={actionClass} onClick={() => {
@@ -123,17 +125,17 @@ export default function RoleManagement() {
                 setLoading(true);
                 setReload((current) => current + 1);
               }}>
-                Retry loading roles
+                {t("roleUi.retry")}
               </button>
             </div>
           ) : roles.length === 0 ? (
-            <p className="p-6 text-sm text-[#858078]">No roles available.</p>
+            <p className="p-6 text-sm text-[#858078]">{t("roleUi.empty")}</p>
           ) : (
             <table className="w-full table-fixed text-left text-sm text-[#252525]">
               <thead className="border-b border-[#E4E0D8] bg-[#F3F0E7] text-xs font-semibold text-[#555149]">
                 <tr>
-                  <th scope="col" className="rounded-tl-xl px-4 py-3.5 sm:px-6">Role Name</th>
-                  <th scope="col" className="w-32 rounded-tr-xl px-4 py-3.5 text-right sm:w-40 sm:px-6">Actions</th>
+                  <th scope="col" className="rounded-tl-xl px-4 py-3.5 sm:px-6">{t("roleUi.Role Name")}</th>
+                  <th scope="col" className="w-32 rounded-tr-xl px-4 py-3.5 text-right sm:w-40 sm:px-6">{t("common.actions")}</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-[#E4E0D8]/70">
@@ -141,7 +143,7 @@ export default function RoleManagement() {
                   <tr key={role._id} className="group hover:bg-[#FAF9F6] focus-within:bg-[#FAF9F6] motion-safe:transition-colors">
                     <th id={`role-name-${role._id}`} scope="row"
                       className="px-4 py-3.5 font-semibold [overflow-wrap:anywhere] group-last:rounded-bl-xl sm:px-6 sm:py-4">
-                      {role.name}
+                      {role.isSystem ? t(`roles.${role.name}`, { defaultValue: role.name }) : role.name}
                     </th>
                     <td className="px-4 py-3.5 text-right group-last:rounded-br-xl sm:px-6 sm:py-4">
                       <RoleActions role={role} open={openRoleId === role._id} disabled={Boolean(pending)}

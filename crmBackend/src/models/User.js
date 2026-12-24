@@ -46,6 +46,8 @@ const userSchema = new mongoose.Schema(
       ref: "Role",
     },
 
+    teamLeader: { type: mongoose.Schema.Types.ObjectId, ref: "User", default: undefined },
+
     isActive: {
       type: Boolean,
       default: true,

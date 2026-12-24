@@ -1,0 +1,51 @@
+const { test } = require("node:test");
+const assert = require("node:assert/strict");
+const jwt = require("jsonwebtoken");
+const mongoose = require("mongoose");
+const User = require("../src/models/User");
+const Role = require("../src/models/Role");
+
+test("dashboard and report API routes require independent current database permissions", async (t) => {
+  const secret = process.env.JWT_SECRET;
+  process.env.JWT_SECRET = "isolated-view-permissions-secret";
+  t.after(() => { if (secret === undefined) delete process.env.JWT_SECRET; else process.env.JWT_SECRET = secret; });
+  const ids = { admin: new mongoose.Types.ObjectId(), leader: new mongoose.Types.ObjectId(), executive: new mongoose.Types.ObjectId(), inactive: new mongoose.Types.ObjectId(), deleted: new mongoose.Types.ObjectId(), member: new mongoose.Types.ObjectId() };
+  const actors = new Map([[String(ids.admin), { _id: ids.admin, role: "Admin", isActive: true }], [String(ids.leader), { _id: ids.leader, role: "Team Leader", isActive: true }], [String(ids.executive), { _id: ids.executive, role: "Sales Executive", isActive: true }], [String(ids.inactive), { _id: ids.inactive, role: "Admin", isActive: false }]]);
+  let permissions = {};
+  t.mock.method(User, "findOne", query => ({ select() { return this; }, session() { return this; }, lean: async () => { const actor = actors.get(String(query._id)); return actor?.isActive === query.isActive ? actor : null; } }));
+  t.mock.method(Role, "findOne", () => ({ select() { return this; }, session() { return this; }, lean: async () => ({ permissions }) }));
+  const visibility = require("../src/services/leadVisibility");
+  t.mock.method(visibility, "loadLeadVisibility", async (id) => ({ actor: actors.get(String(id)), all: true, team: true, assigneeIds: [] }));
+  const legacy = require("../src/services/legacyLeadWorkspace");
+  t.mock.method(legacy, "ensureLegacyWorkspaces", (req, res, next) => next());
+  const ownVisibility = require("../src/middleware/leadVisibility");
+  t.mock.method(ownVisibility, "requireOwnLeadVisibility", (req, res, next) => next());
+  const leads = require("../src/controllers/leadController");
+  const users = require("../src/controllers/userController");
+  const quotations = require("../src/controllers/quotationController");
+  for (const [obj, name] of [[leads, "getAllLeads"], [leads, "getTeamLeads"], [leads, "getTeamMember"], [users, "getAllUsers"], [quotations, "getAllQuotations"]]) t.mock.method(obj, name, (req, res) => res.json({ role: req.user.role }));
+  const app = require("../src/app");
+  const server = await new Promise(resolve => { const s = app.listen(0, "127.0.0.1", () => resolve(s)); });
+  t.after(() => new Promise(resolve => server.close(resolve)));
+  const base = `http://127.0.0.1:${server.address().port}/api`;
+  const token = (id, role = "Admin") => jwt.sign({ id: String(id), role }, process.env.JWT_SECRET);
+  const request = (path, id, method = "GET") => fetch(base + path, { method, headers: id ? { authorization: `Bearer ${token(id)}` } : {} });
+  const dashboard = ["/dashboard/leads", "/dashboard/leads/team", `/dashboard/leads/team/${ids.member}`, "/dashboard/users", "/dashboard/quotations"];
+  const reports = ["/reports/leads", "/reports/users"];
+  for (const path of [...dashboard, ...reports]) {
+    assert.equal((await request(path)).status, 401);
+    for (const id of [ids.inactive, ids.deleted, ids.leader, ids.executive]) assert.equal((await request(path, id)).status, 403);
+    assert.equal((await request(path, ids.admin)).status, 200);
+  }
+  permissions = { "dashboard:view": true, "salesTeam:monitorPerformance": true };
+  for (const path of dashboard) assert.equal((await request(path, ids.leader)).status, 200);
+  assert.equal((await request("/dashboard/leads", ids.executive)).status, 200);
+  for (const path of reports) assert.equal((await request(path, ids.leader)).status, 403);
+  permissions = { "reports:view": true };
+  for (const path of dashboard) assert.equal((await request(path, ids.leader)).status, 403);
+  for (const path of reports) assert.equal((await request(path, ids.leader)).status, 200);
+  const response = await (await request("/view-permissions", ids.leader)).json();
+  assert.deepEqual(response.data, { role: "Team Leader", dashboard: false, reports: true });
+  assert.equal((await request("/reports/leads", ids.leader, "POST")).status, 404);
+  assert.equal((await request(`/reports/leads/${ids.member}`, ids.leader)).status, 404);
+});

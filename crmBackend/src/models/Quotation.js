@@ -48,7 +48,7 @@ const quotationSchema = new mongoose.Schema(
       validate: { validator: (items) => Array.isArray(items) && items.length > 0, message: "At least one material item is required" },
     },
     subtotal: { ...nonNegativeNumber },
-    discountAmount: { ...nonNegativeNumber, default: 0 },
+    discountAmount: { ...nonNegativeNumber, default: 0 },  
     totalGst: { ...nonNegativeNumber },
     additionalCharges: { ...nonNegativeNumber, default: 0 },
     totalEstimatedCost: { ...nonNegativeNumber },

@@ -1,4 +1,5 @@
 const leadStatuses = [
+  "Pending",
   "New",
   "Assigned",
   "Contacted",
@@ -13,6 +14,7 @@ const leadStatuses = [
   "Follow-up",
   "Won",
   "Lost",
+  "Closed",
   "On Hold",
 ];
 

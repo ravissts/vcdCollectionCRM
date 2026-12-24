@@ -1,11 +1,22 @@
-
+import { useTranslation } from "react-i18next";
+import { useEffect, useRef, useState } from "react";
+import { followUpStatus, followUpType } from "./followUpUi";
+import { localizeMaterialValidity } from "../materials/materialUi";
 function FollowUpForm({
   leads = [],
   followUp = null,
   onSubmit,
   onCancel,
   saving = false,
+  fixedLead = null,
+  canScheduleSiteVisit = false,
 }) {
+  const { t } = useTranslation();
+  const formRef = useRef(null);
+  const [scheduleError, setScheduleError] = useState(false);
+  useEffect(() => {
+    for (const field of Array.from(formRef.current?.elements || [])) if (field.validity?.customError) localizeMaterialValidity(field, t);
+  }, [t]);
   const isEditMode = Boolean(followUp);
 
   const inputClass =
@@ -41,33 +52,45 @@ function FollowUpForm({
       }
     });
 
+    if (fixedLead && !isEditMode) followUpData.leadId = fixedLead._id;
+    if (fixedLead && isEditMode && !formData.get("nextFollowUpDate")) followUpData.nextFollowUpDate = null;
+
     // Edit mode mein leadId update nahi karna hai.
     if (isEditMode) {
       delete followUpData.leadId;
     }
 
+    if (!canScheduleSiteVisit) {
+      const isSiteVisit = followUp?.followUpType === "Site Visit" || followUpData.followUpType === "Site Visit";
+      const changed = !isEditMode || ["followUpType", "followUpDate", "followUpTime", "nextFollowUpDate"].some((field) => {
+        const before = field.toLowerCase().includes("date") ? formatDateForInput(followUp?.[field]) : followUp?.[field] || "";
+        return before !== (followUpData[field] || "");
+      }) || (followUpData.status === "Rescheduled" && followUp?.status !== "Rescheduled");
+      if (isSiteVisit && changed) { setScheduleError(true); return; }
+    }
+    setScheduleError(false);
+
     onSubmit?.(followUpData);
   };
 
-  const selectedLead = isEditMode
-    ? followUp?.leadId
-    : null;
+  const selectedLead = isEditMode ? followUp?.leadId : fixedLead;
 
   return (
     <form
+      ref={formRef}
       onSubmit={handleSubmit}
+      onInvalid={(event) => localizeMaterialValidity(event.target, t)}
+      onInput={(event) => event.target.setCustomValidity?.("")}
       className="bg-white border border-[#E4E0D8] rounded-xl overflow-hidden"
     >
       {/* Header */}
       <div className="px-6 py-5 border-b border-[#E4E0D8]">
         <h2 className="text-lg font-semibold text-[#252525]">
-          {isEditMode ? "Edit Follow-Up" : "Add New Follow-Up"}
+          {t(isEditMode ? "followUpUi.edit" : "followUpUi.addNew")}
         </h2>
 
         <p className="text-sm text-[#858078] mt-1">
-          {isEditMode
-            ? "Update customer interaction and follow-up details."
-            : "Enter customer interaction and follow-up details."}
+          {t(isEditMode ? "followUpUi.editDescription" : "followUpUi.addDescription")}
         </p>
       </div>
 
@@ -76,20 +99,20 @@ function FollowUpForm({
         {/* Lead Information */}
         <section>
           <h3 className="text-sm font-semibold text-[#252525] mb-4">
-            Lead Information
+            {t("leads.sections.lead")}
           </h3>
 
           <div>
             <label className={labelClass}>
-              {isEditMode ? "Selected Lead" : "Select Lead *"}
+              {isEditMode || fixedLead ? t("followUpUi.selectedLead") : `${t("followUpUi.selectLead")} *`}
             </label>
 
-            {isEditMode ? (
+            {isEditMode || fixedLead ? (
               <div className={`${inputClass} bg-[#F8F7F3]`}>
                 <p className="font-medium">
-                  {selectedLead?.leadNumber || "Lead"}
+                  {selectedLead?.leadNumber || t("followUpUi.lead")}
                   {" - "}
-                  {selectedLead?.customerName || "Customer"}
+                  {selectedLead?.customerName || t("leads.fields.customer")}
                 </p>
 
                 {selectedLead?.mobileNumber && (
@@ -107,7 +130,7 @@ function FollowUpForm({
                   defaultValue=""
                 >
                   <option value="" disabled>
-                    Select assigned lead
+                    {t("quotations.selectLead")}
                   </option>
 
                   {leads.map((lead) => (
@@ -119,7 +142,7 @@ function FollowUpForm({
 
                 {leads.length === 0 && (
                   <p className="text-xs text-[#A1844B] mt-2">
-                    No assigned leads available.
+                    {t("quotations.noLeads")}
                   </p>
                 )}
               </>
@@ -130,7 +153,7 @@ function FollowUpForm({
         {/* Follow-Up Details */}
         <section>
           <h3 className="text-sm font-semibold text-[#252525] mb-4">
-            Follow-Up Details
+            {t("followUpUi.details")}
           </h3>
 
           <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-5">
@@ -138,7 +161,7 @@ function FollowUpForm({
             {/* Follow-Up Date */}
             <div>
               <label className={labelClass}>
-                Follow-Up Date *
+                {t("followUpUi.date")} *
               </label>
 
               <input
@@ -153,7 +176,7 @@ function FollowUpForm({
             {/* Follow-Up Time */}
             <div>
               <label className={labelClass}>
-                Follow-Up Time *
+                {t("followUpUi.time")} *
               </label>
 
               <input
@@ -168,7 +191,7 @@ function FollowUpForm({
             {/* Follow-Up Type */}
             <div>
               <label className={labelClass}>
-                Follow-Up Type *
+                {t("followUpUi.typeLabel")} *
               </label>
 
               <select
@@ -178,21 +201,17 @@ function FollowUpForm({
                 required
               >
                 <option value="" disabled>
-                  Select follow-up type
+                  {t("followUpUi.selectType")}
                 </option>
 
-                <option value="Call">Call</option>
-                <option value="WhatsApp">WhatsApp</option>
-                <option value="Email">Email</option>
-                <option value="Meeting">Meeting</option>
-                <option value="Site Visit">Site Visit</option>
+                {["Call", "WhatsApp", "Email", "Meeting", "Site Visit"].map((type) => <option key={type} value={type} disabled={type === "Site Visit" && !canScheduleSiteVisit && followUp?.followUpType !== "Site Visit"}>{followUpType(t, type)}</option>)}
               </select>
             </div>
 
             {/* Next Follow-Up Date */}
             <div>
               <label className={labelClass}>
-                Next Follow-Up Date
+                {t("followUpUi.nextDate")}
               </label>
 
               <input
@@ -203,28 +222,27 @@ function FollowUpForm({
               />
 
               <p className="text-xs text-[#858078] mt-1">
-                Optional
+                {t("followUpUi.optional")}
               </p>
             </div>
 
-            {/* Status - Edit Mode Only */}
-            {isEditMode && (
+            {/* Follow-up status is independent of lead status. */}
+            {(isEditMode || fixedLead) && (
               <div>
                 <label className={labelClass}>
-                  Follow-Up Status *
+                  {t("followUpUi.statusLabel")} *
                 </label>
 
                 <select
                   name="status"
                   className={inputClass}
                   defaultValue={followUp?.status || "Pending"}
+                  disabled={!isEditMode}
                   required
                 >
-                  <option value="Pending">Pending</option>
-                  <option value="Completed">Completed</option>
-                  <option value="Rescheduled">Rescheduled</option>
-                  <option value="Missed">Missed</option>
+                  {["Pending", "Completed", "Rescheduled", "Missed"].map((status) => <option key={status} value={status}>{followUpStatus(t, status)}</option>)}
                 </select>
+                {!isEditMode && <p className="mt-1 text-xs text-[#858078]">{t("followUpUi.pendingHint")}</p>}
               </div>
             )}
           </div>
@@ -232,14 +250,14 @@ function FollowUpForm({
           {/* Discussion Notes */}
           <div className="mt-5">
             <label className={labelClass}>
-              Discussion Notes *
+              {t("followUpUi.notes")} *
             </label>
 
             <textarea
               name="discussionNotes"
               rows="4"
               className={`${inputClass} resize-y`}
-              placeholder="Describe the customer discussion..."
+              placeholder={t("followUpUi.notesPlaceholder")}
               defaultValue={followUp?.discussionNotes || ""}
               required
             />
@@ -248,6 +266,7 @@ function FollowUpForm({
       </div>
 
       {/* Footer */}
+      {scheduleError && <p role="alert" className="px-6 pb-3 text-sm text-red-700">{t("followUpUi.siteVisitPermission")}</p>}
       <div className="flex items-center justify-end gap-3 px-6 py-4 border-t border-[#E4E0D8] bg-[#FAF9F6]">
         <button
           type="button"
@@ -255,19 +274,15 @@ function FollowUpForm({
           disabled={saving}
           className="px-5 py-2.5 text-sm font-medium text-[#555149] border border-[#E4E0D8] rounded-lg hover:bg-[#F3F0E7] disabled:opacity-50"
         >
-          Cancel
+          {t("common.cancel")}
         </button>
 
         <button
           type="submit"
-          disabled={saving || (!isEditMode && leads.length === 0)}
+          disabled={saving || (!isEditMode && !fixedLead && leads.length === 0)}
           className="px-5 py-2.5 text-sm font-medium text-white bg-[#24231F] rounded-lg hover:bg-[#302F2D] disabled:opacity-50"
         >
-          {saving
-            ? "Saving..."
-            : isEditMode
-              ? "Update Follow-Up"
-              : "Save Follow-Up"}
+          {saving ? t("common.saving") : t(isEditMode ? "followUpUi.update" : "followUpUi.save")}
         </button>
       </div>
     </form>

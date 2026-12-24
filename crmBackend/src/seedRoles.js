@@ -5,6 +5,7 @@ const connectDB = require("./config/db");
 const Role = require("./models/Role");
 
 const teamLeaderPermissions = [
+  "dashboard:view",
   "leads:viewTeam",
   "leads:verify",
   "leads:approve",
@@ -16,6 +17,7 @@ const teamLeaderPermissions = [
 ];
 
 const salesExecutivePermissions = [
+  "dashboard:view",
   "leads:viewAssigned",
   "leads:updateRequirements",
   "leads:updateStatus",

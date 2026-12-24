@@ -12,3 +12,8 @@ export const loginUser = async (loginData) => {
 
   return data;
 };
+
+export const requestPasswordAssistance = (email) => api("/auth/forgot-password", {
+  method: "POST",
+  body: JSON.stringify({ email }),
+});
