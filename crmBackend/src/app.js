@@ -17,6 +17,7 @@ const materialCategoryRoutes = require("./routes/materialCategoryRoutes");
 const notificationRoutes = require("./routes/notificationRoutes");
 const authMiddleware = require("./middleware/authMiddleware");
 const { loadViewPermissions, requireViewPermission } = require("./middleware/viewPermissions");
+const { getSalespersonReportDetail } = require("./controllers/salespersonReportController");
 
 // Middleware
 app.use(cors());
@@ -51,6 +52,7 @@ function viewReads(paths) {
 const rootRead = [/^\/?$/];
 const dashboardAccess = [authMiddleware, loadViewPermissions, requireViewPermission("dashboard")];
 const reportAccess = [authMiddleware, loadViewPermissions, requireViewPermission("reports")];
+app.get("/api/reports/salespeople/:id", ...reportAccess, getSalespersonReportDetail);
 app.use("/api/dashboard/leads", ...dashboardAccess, viewReads([...rootRead, /^\/team\/?$/, /^\/team\/[a-f\d]{24}\/?$/i]), leadRoutes);
 app.use("/api/dashboard/users", ...dashboardAccess, viewReads(rootRead), userRoutes);
 app.use("/api/dashboard/quotations", ...dashboardAccess, viewReads(rootRead), quotationRoutes);

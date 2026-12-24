@@ -131,19 +131,24 @@ async function validateAssignee(id, session) {
   }
 }
 
+async function checkLeadContacts(data, session, currentId) {
+  const exclude = currentId ? { _id: { $ne: currentId } } : {};
+  const duplicateMobile = data.mobileNumber && await Lead.exists({ ...exclude, mobileNumber: data.mobileNumber }).session(session);
+  if (duplicateMobile) throw new LeadRequestError(409, "Mobile number already exists");
+  if (data.emailAddress) {
+    const escapedEmail = data.emailAddress.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    const duplicateEmail = await Lead.exists({ ...exclude, emailAddress: { $regex: `^\\s*${escapedEmail}\\s*$`, $options: "i" } }).session(session);
+    if (duplicateEmail) throw new LeadRequestError(409, "Email address already exists");
+  }
+}
+
 async function createLeadWithActivity(data, actorId) {
   await notificationEvents.ensureNotificationIndexes();
   for (let attempt = 0; ; attempt++) {
     try {
       return await Lead.db.transaction(async (session) => {
         await validateAssignee(data.assignedSalesPerson, session);
-        const duplicateMobile = await Lead.exists({ mobileNumber: data.mobileNumber }).session(session);
-        if (duplicateMobile) throw new LeadRequestError(409, "Mobile number already exists");
-        if (data.emailAddress) {
-          const escapedEmail = data.emailAddress.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-          const duplicateEmail = await Lead.exists({ emailAddress: { $regex: `^\\s*${escapedEmail}\\s*$`, $options: "i" } }).session(session);
-          if (duplicateEmail) throw new LeadRequestError(409, "Email address already exists");
-        }
+        await checkLeadContacts(data, session);
         const latest = await Lead.findOne({ leadNumber: /^LD-[0-9]+$/ })
           .select("leadNumber")
           .sort({ leadNumber: -1 })
@@ -153,7 +158,7 @@ async function createLeadWithActivity(data, actorId) {
         const nextNumber = latest ? Number(latest.leadNumber.slice(3)) + 1 : 1;
         const leadNumber = `LD-${String(nextNumber).padStart(5, "0")}`;
         const assignmentWorkspace = new mongoose.Types.ObjectId();
-        const [lead] = await Lead.create([{ ...data, assignmentWorkspace, leadStatus: data.assignedSalesPerson ? "Assigned" : "New", leadNumber }], { session });
+        const [lead] = await Lead.create([{ ...data, assignmentWorkspace, leadStatus: "New", leadNumber }], { session });
         await LeadActivity.create([{
           leadId: lead._id,
           assignmentWorkspace,
@@ -164,9 +169,7 @@ async function createLeadWithActivity(data, actorId) {
         const events = [{ eventKey: `lead-created:${lead._id}`, title: "New Lead Created", message: `New lead ${lead.customerName} created.`, recordType: "lead", recordId: lead._id, recordNumber: lead.leadNumber }];
         if (lead.assignedSalesPerson) {
           const [assignmentActivity] = await LeadActivity.create([{ leadId: lead._id, assignmentWorkspace, performedBy: actorId, action: "LEAD_ASSIGNED", changes: [assignmentChange(null, lead.assignedSalesPerson)], description: "Lead assigned at creation" }], { session });
-          const [statusActivity] = await LeadActivity.create([{ leadId: lead._id, assignmentWorkspace, performedBy: actorId, action: "LEAD_UPDATED", changes: [{ field: "leadStatus", oldValue: "New", newValue: "Assigned" }], description: "Lead status updated on assignment" }], { session });
           events.push({ eventKey: `lead-assignment:${assignmentActivity._id}`, title: "Lead Assigned", message: `Lead ${lead.customerName} assigned.`, recordType: "lead", recordId: lead._id, recordNumber: lead.leadNumber, assignmentWorkspace });
-          events.push({ eventKey: `lead-status:${statusActivity._id}`, title: "Lead Status Changed", message: `Lead ${lead.customerName} status changed to Assigned.`, recordType: "lead", recordId: lead._id, recordNumber: lead.leadNumber });
         }
         await notificationEvents.notifyAdminsInTransaction(events, session);
         if (lead.assignedSalesPerson) await notificationEvents.notifySalesExecutiveInTransaction(events.filter((event) => event.title === "Lead Assigned"), lead.assignedSalesPerson, session);
@@ -270,11 +273,11 @@ const createLead = async (req, res) => {
       });
     }
 
-    if (typeof mobileNumber !== "string" || !/^[0-9]{10}$/.test(mobileNumber)) {
-      throw new LeadRequestError(400, "Mobile number must contain exactly 10 digits");
+    if (typeof mobileNumber !== "string" || !/^[0-9]{10,11}$/.test(mobileNumber)) {
+      throw new LeadRequestError(400, "Mobile number must contain 10 or 11 digits");
     }
-    if (alternateContactNumber != null && alternateContactNumber !== "" && (typeof alternateContactNumber !== "string" || !/^[0-9]{10}$/.test(alternateContactNumber))) {
-      throw new LeadRequestError(400, "Alternate mobile number must contain exactly 10 digits.");
+    if (alternateContactNumber != null && alternateContactNumber !== "" && (typeof alternateContactNumber !== "string" || !/^[0-9]{10,11}$/.test(alternateContactNumber))) {
+      throw new LeadRequestError(400, "Alternate mobile number must contain 10 or 11 digits.");
     }
     if (emailAddress != null && typeof emailAddress !== "string") {
       throw new LeadRequestError(400, "Email address must be text");
@@ -370,7 +373,7 @@ const getTeamLeads = async (req, res) => {
     const members = await require("../models/User").find({ role: "Sales Executive", teamLeader: req.user.id }).select("_id name").lean();
     const memberIds = members.map((member) => member._id);
     const leads = await Lead.find({ $expr: { $in: [{ $convert: { input: "$assignedSalesPerson", to: "objectId", onError: null, onNull: null } }, memberIds] } }).select("_id leadStatus assignedSalesPerson assignmentWorkspace").lean();
-    const data = leads.map(({ assignmentWorkspace, ...lead }) => ({ ...lead, leadStatus: assignmentWorkspace ? lead.leadStatus : "Assigned" }));
+    const data = leads.map(({ assignmentWorkspace, ...lead }) => ({ ...lead, leadStatus: assignmentWorkspace ? lead.leadStatus : null }));
     return res.status(200).json({ success: true, data, members });
   } catch (error) {
     return res.status(500).json({ success: false, message: "Unable to fetch team leads" });
@@ -386,7 +389,7 @@ const getTeamMember = async (req, res) => {
       { $match: { _id: new mongoose.Types.ObjectId(req.params.id), role: "Sales Executive", teamLeader: new mongoose.Types.ObjectId(req.user.id) } },
       { $lookup: { from: Lead.collection.name, let: { memberId: "$_id" }, pipeline: [
         { $match: { $expr: { $eq: [{ $convert: { input: "$assignedSalesPerson", to: "objectId", onError: null, onNull: null } }, "$$memberId"] } } },
-        { $project: { leadNumber: 1, customerName: 1, mobileNumber: 1, emailAddress: 1, city: 1, propertyType: 1, leadSource: 1, enquiryDate: 1, createdAt: 1, leadStatus: { $cond: [{ $ifNull: ["$assignmentWorkspace", false] }, "$leadStatus", "Assigned"] }, projectType: { $cond: [{ $ifNull: ["$assignmentWorkspace", false] }, "$projectType", "$$REMOVE"] } } },
+        { $project: { leadNumber: 1, customerName: 1, mobileNumber: 1, emailAddress: 1, city: 1, propertyType: 1, leadSource: 1, enquiryDate: 1, createdAt: 1, leadStatus: { $cond: [{ $ifNull: ["$assignmentWorkspace", false] }, "$leadStatus", null] }, projectType: { $cond: [{ $ifNull: ["$assignmentWorkspace", false] }, "$projectType", "$$REMOVE"] } } },
         { $sort: { createdAt: -1, _id: -1 } },
       ], as: "leads" } },
       { $project: { name: 1, email: 1, mobile: 1, department: 1, role: 1, isActive: 1, leads: 1 } },
@@ -436,7 +439,7 @@ const getTeamMemberLead = async (req, res) => {
     const { activities, followUps, quotations, ...lead } = result;
     if (!lead.assignmentWorkspace) {
       for (const field of ["remarks", "requirements", "requirementDescription", "requirementDescriptionI18n", "expectedStartDate", "projectType"]) delete lead[field];
-      lead.leadStatus = "Assigned";
+      lead.leadStatus = null;
     }
     return res.status(200).json({ success: true, data: { lead: presentLead(lead, req.headers?.["accept-language"]), activities, followUps, quotations } });
   } catch {
@@ -485,7 +488,7 @@ const getSingleLead = async (req, res) => {
   }
 };
 
-function prepareUpdate(body, existingLead, allowedFields) {
+function prepareUpdate(body, existingLead, allowedFields, allowBudgetEdit = false) {
   if (!body || typeof body !== "object" || Array.isArray(body) ||
       Object.keys(body).some(field => field.startsWith("$") || field.includes("."))) {
     throw new LeadRequestError(400, "Use plain lead fields for updates");
@@ -500,10 +503,12 @@ function prepareUpdate(body, existingLead, allowedFields) {
     if (budget !== null && !Number.isFinite(budget)) {
       throw new LeadRequestError(400, "Invalid estimated project budget");
     }
-    if (budget !== (existingLead.estimatedProjectBudget ?? null)) {
+    if (allowBudgetEdit && budget !== null && budget < 0) throw new LeadRequestError(400, "Invalid estimated project budget");
+    if (budget !== (existingLead.estimatedProjectBudget ?? null) && (!allowBudgetEdit || budget === null)) {
       throw new LeadRequestError(403, "Estimated Project Budget cannot be changed after lead creation");
     }
-    delete data.estimatedProjectBudget;
+    if (budget === (existingLead.estimatedProjectBudget ?? null)) delete data.estimatedProjectBudget;
+    else data.estimatedProjectBudget = budget;
   }
 
   if (allowedFields) {
@@ -523,8 +528,13 @@ function prepareUpdate(body, existingLead, allowedFields) {
     if (!data.requirementDescriptionI18n.sourceLanguage) delete data.requirementDescriptionI18n.sourceLanguage;
   }
 
-  if (Object.hasOwn(data, "mobileNumber") && (typeof data.mobileNumber !== "string" || !/^[0-9]{10}$/.test(data.mobileNumber))) {
-    throw new LeadRequestError(400, "Mobile number must contain exactly 10 digits");
+  if (Object.hasOwn(data, "mobileNumber") && (typeof data.mobileNumber !== "string" || !/^[0-9]{10,11}$/.test(data.mobileNumber))) {
+    throw new LeadRequestError(400, "Mobile number must contain 10 or 11 digits");
+  }
+
+  const { alternateContactNumber } = data;
+  if (alternateContactNumber != null && alternateContactNumber !== "" && (typeof alternateContactNumber !== "string" || !/^[0-9]{10,11}$/.test(alternateContactNumber))) {
+    throw new LeadRequestError(400, "Alternate mobile number must contain 10 or 11 digits.");
   }
 
   if (Object.hasOwn(data, "remarks")) {
@@ -615,7 +625,7 @@ async function saveLeadUpdate(req, res, drawer = false) {
           !mongoose.isObjectIdOrHexString(req.body.assignedSalesPerson)) {
         throw new LeadRequestError(400, "Select an active Team Leader or Sales Executive");
       }
-      const data = prepareUpdate(req.body, previous, allowedFields);
+      const data = prepareUpdate(req.body, previous, allowedFields, role === "Admin" && !drawer);
       const permissionForField = (field) => {
         if (field === "assignedSalesPerson" || field === "requirementDescriptionDisplay") return null;
         if (field === "leadStatus") return "updateStatus";
@@ -643,9 +653,15 @@ async function saveLeadUpdate(req, res, drawer = false) {
         if (required && !assignmentPermission(access, required)) throw new LeadRequestError(403, `${required} permission required`);
       }
       await validateAssignee(data.assignedSalesPerson, session);
-      const assignmentRequested = Object.hasOwn(data, "assignedSalesPerson") && data.assignedSalesPerson != null && String(data.assignedSalesPerson) !== String(previous.assignedSalesPerson ?? "");
+      if (data.emailAddress != null && typeof data.emailAddress !== "string") {
+        throw new LeadRequestError(400, "Email address must be text");
+      }
+      const email = data.emailAddress?.trim().toLowerCase();
+      await checkLeadContacts({
+        mobileNumber: data.mobileNumber !== previous.mobileNumber ? data.mobileNumber : undefined,
+        emailAddress: email && email !== previous.emailAddress?.trim().toLowerCase() ? email : undefined,
+      }, session, previous._id);
       const assignmentChanged = Object.hasOwn(data, "assignedSalesPerson") && String(data.assignedSalesPerson ?? "") !== String(previous.assignedSalesPerson ?? "");
-      if (assignmentRequested) data.leadStatus = "Assigned";
       if (assignmentChanged) {
         data.assignmentWorkspace = await startNewWorkspace(previous, session);
         if (Object.hasOwn(data, "requirementDescriptionI18n")) {
@@ -840,18 +856,6 @@ const bulkAssignLeads = async (req, res) => {
         previous.nextAssignmentWorkspace = assignmentWorkspace;
         await Lead.updateOne({ _id: previous._id }, { $set: { assignmentWorkspace }, $unset: workspaceUnset }, { session });
       }
-      const statusChanges = reassignedLeads.filter((lead) => lead.leadStatus !== "Assigned");
-      if (statusChanges.length) {
-        const result = await Lead.updateMany({ _id: { $in: statusChanges.map((lead) => lead._id) } }, { $set: { leadStatus: "Assigned" } }, { runValidators: true, session });
-        if (result.matchedCount !== statusChanges.length) throw new LeadRequestError(409, "Selected leads changed. Refresh the leads before trying again.");
-        const statusActivities = await LeadActivity.insertMany(statusChanges.map((lead) => ({ leadId: lead._id, assignmentWorkspace: lead.assignmentWorkspace || null, performedBy: req.user.id, action: "LEAD_UPDATED", changes: [{ field: "leadStatus", oldValue: lead.leadStatus ?? null, newValue: "Assigned" }], description: "Lead status updated on assignment" })), { session });
-        const byId = new Map(statusChanges.map((lead) => [String(lead._id), lead]));
-        await notificationEvents.notifyAdminsInTransaction(statusActivities.map((activity) => {
-          const lead = byId.get(String(activity.leadId));
-          return { eventKey: `lead-status:${activity._id}`, title: "Lead Status Changed", message: `Lead ${lead.customerName} status changed to Assigned.`, recordType: "lead", recordId: lead._id, recordNumber: lead.leadNumber || "" };
-        }), session);
-      }
-
       const activityRecords = previousLeads.flatMap((lead) => {
         const change = assignmentChange(lead.assignedSalesPerson, assignee._id);
         return change.oldValue === change.newValue ? [] : [{

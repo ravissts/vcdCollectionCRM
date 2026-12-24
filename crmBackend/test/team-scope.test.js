@@ -34,5 +34,5 @@ test("team reports do not reveal legacy status before workspace isolation", asyn
   t.mock.method(Lead, "find", () => query([{ leadStatus: "Won", assignedSalesPerson: member }]));
   const res = response();
   await getTeamLeads({ user: { id: leader, role: "Team Leader" } }, res);
-  assert.equal(res.code, 200); assert.equal(res.body.data[0].leadStatus, "Assigned");
+  assert.equal(res.code, 200); assert.equal(res.body.data[0].leadStatus, null);
 });

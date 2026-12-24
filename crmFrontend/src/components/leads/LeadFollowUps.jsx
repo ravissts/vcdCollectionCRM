@@ -5,7 +5,7 @@ import { leadDate, leadLocale } from "./leadDisplay";
 import FollowUpForm from "../followups/FollowUpForm";
 import { createFollowUp, getAllFollowUps, updateFollowUp } from "../../services/followUpService";
 
-const primary = "rounded-lg bg-[#24231F] px-4 py-2 text-sm font-medium text-white hover:bg-[#302F2D] disabled:opacity-50";
+const primary = "rounded-lg bg-[#24231F] px-4 py-2 text-sm font-medium text-white disabled:opacity-50";
 
 export default function LeadFollowUps({ lead, user, canManage, scopedItems, access }) {
   const { t, i18n } = useTranslation();

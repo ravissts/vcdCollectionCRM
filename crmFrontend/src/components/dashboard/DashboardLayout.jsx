@@ -1,5 +1,5 @@
 
-import { useEffect, useMemo, useState } from "react";
+import { Fragment, useEffect, useMemo, useState } from "react";
 import { Menu, X } from "lucide-react";
 import { useTranslation } from "react-i18next";
 
@@ -48,6 +48,7 @@ function DashboardLayout({ user, onLogout }) {
 
   const defaultPage = isSalesExecutive ? "Dashboard" : "Leads";
   const [selectedPage, setActivePage] = useState(() => dashboardUrlPage(typeof window === "undefined" ? "" : window.location.pathname, user?.role) || (["Admin", "Team Leader"].includes(user?.role) ? "Dashboard" : defaultPage));
+  const [sidebarVisit, setSidebarVisit] = useState(0);
   const [leadStatusFilter, setLeadStatusFilter] = useState("All");
   const [notificationRecord, setNotificationRecord] = useState(null);
   const [mobileNavigationOpen, setMobileNavigationOpen] = useState(false);
@@ -105,6 +106,10 @@ function DashboardLayout({ user, onLogout }) {
   };
   const rolePage = selectedPage === "Role & Permissions" && user?.role !== "Admin" ? defaultPage : selectedPage;
   const activePage = permittedViewPage(rolePage, viewAccess);
+  const navigateFromSidebar = (page) => {
+    if (page === activePage) setSidebarVisit((visit) => visit + 1);
+    navigate(page);
+  };
   const currentViewUser = useMemo(() => ({ ...user, role: viewAccess?.role || user?.role }), [user, viewAccess?.role]);
 
   const useCompactLayout = activePage === "Import Leads" || activePage === "Role & Permissions";
@@ -155,7 +160,7 @@ function DashboardLayout({ user, onLogout }) {
       {mobileNavigationOpen && <button type="button" aria-label={t("navigation.closeNavigation", { defaultValue: "Close navigation" })} onClick={() => setMobileNavigationOpen(false)} className="fixed inset-0 z-40 bg-black/40 md:hidden" />}
       <div id="dashboard-navigation" className={`fixed inset-y-0 left-0 z-50 w-[250px] transition-transform md:static md:visible md:h-full md:shrink-0 md:translate-x-0 [&>aside]:h-full [&>aside]:min-h-0 [&>aside]:overflow-y-auto ${mobileNavigationOpen ? "visible translate-x-0" : "invisible -translate-x-full"}`}>
         <button type="button" aria-label={t("navigation.closeNavigation", { defaultValue: "Close navigation" })} onClick={() => setMobileNavigationOpen(false)} className="absolute right-2 top-2 z-10 rounded p-2 text-[#D0CEC9] hover:bg-[#302F2D] md:hidden"><X size={20} /></button>
-        <Sidebar activePage={activePage} onNavigate={navigate} user={user} viewAccess={viewAccess} followUpAccess={followUpAccess} canImport={importAccess === true} />
+        <Sidebar activePage={activePage} onNavigate={navigateFromSidebar} user={user} viewAccess={viewAccess} followUpAccess={followUpAccess} canImport={importAccess === true} />
       </div>
 
       <div className="flex min-h-0 min-w-0 flex-1 flex-col">
@@ -166,7 +171,7 @@ function DashboardLayout({ user, onLogout }) {
           </div>
         </div>
         <main className={useCompactLayout ? "min-h-0 min-w-0 flex-1 overflow-auto p-4 md:p-6" : "min-h-0 min-w-0 flex-1 overflow-auto p-6"}>
-          {renderPage()}
+          <Fragment key={sidebarVisit}>{renderPage()}</Fragment>
         </main>
       </div>
     </div>

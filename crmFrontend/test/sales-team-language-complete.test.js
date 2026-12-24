@@ -20,7 +20,7 @@ test("Sales Team form, role and status labels, validation and protection message
     assert.match(html, /员工姓名/); assert.match(html, /管理员/); assert.match(html, /启用/);
     for (const value of Object.values(zh.teamUi.drawer)) assert.doesNotMatch(value, /\?{2,}/);
     for (const value of Object.values(zh.teamUi.validation)) assert.doesNotMatch(value, /\?{2,}/);
-    for (const key of ["Only an Admin can assign the Admin role.", "Only an Admin can modify an Admin account.", "You cannot deactivate your own account.", "Mobile number must contain exactly 10 digits."]) {
+    for (const key of ["Only an Admin can assign the Admin role.", "Only an Admin can modify an Admin account.", "You cannot deactivate your own account.", "Mobile number must contain 10 or 11 digits."]) {
       assert.ok(en.teamUi.messages[key]); assert.match(zh.teamUi.messages[key], /[\u3400-\u9fff]/);
     }
   } finally { await server.close(); }

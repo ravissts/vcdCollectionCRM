@@ -45,14 +45,12 @@ async function saveRows(rows, summary, actorId) {
         try {
           await Lead.db.transaction(async (session) => {
             if (!lead.assignmentWorkspace) lead.assignmentWorkspace = new mongoose.Types.ObjectId();
-            lead.leadStatus = lead.assignedSalesPerson ? "Assigned" : "New";
+            lead.leadStatus = "New";
             await lead.save({ session });
             const events = [{ eventKey: `lead-created:${lead._id}`, title: "New Lead Created", message: `New lead ${lead.customerName} created.`, recordType: "lead", recordId: lead._id, recordNumber: lead.leadNumber }];
             if (lead.assignedSalesPerson) {
               const [assignmentActivity] = await LeadActivity.create([{ leadId: lead._id, assignmentWorkspace: lead.assignmentWorkspace, performedBy: actorId, action: "LEAD_ASSIGNED", changes: [{ field: "assignedSalesPerson", oldValue: null, newValue: String(lead.assignedSalesPerson) }], description: "Lead assigned at creation" }], { session });
-              const [statusActivity] = await LeadActivity.create([{ leadId: lead._id, assignmentWorkspace: lead.assignmentWorkspace, performedBy: actorId, action: "LEAD_UPDATED", changes: [{ field: "leadStatus", oldValue: "New", newValue: "Assigned" }], description: "Lead status updated on assignment" }], { session });
               events.push({ eventKey: `lead-assignment:${assignmentActivity._id}`, title: "Lead Assigned", message: `Lead ${lead.customerName} assigned.`, recordType: "lead", recordId: lead._id, recordNumber: lead.leadNumber, assignmentWorkspace: lead.assignmentWorkspace });
-              events.push({ eventKey: `lead-status:${statusActivity._id}`, title: "Lead Status Changed", message: `Lead ${lead.customerName} status changed to Assigned.`, recordType: "lead", recordId: lead._id, recordNumber: lead.leadNumber });
             }
             await notificationEvents.notifyAdminsInTransaction(events, session);
             if (lead.assignedSalesPerson) await notificationEvents.notifySalesExecutiveInTransaction(events.filter((event) => event.title === "Lead Assigned"), lead.assignedSalesPerson, session);

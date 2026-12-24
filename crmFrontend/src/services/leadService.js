@@ -13,7 +13,15 @@ export const getLeadVisibility = () => api("/leads/visibility-permissions");
 
 export const getTeamPerformancePermission = () => api("/leads/team-performance-permission");
 
-export const getAssignmentPermissions = () => api("/leads/assignment-permissions");
+export const getAssignmentPermissions = async () => {
+  try {
+    return await api("/leads/assignment-permissions");
+  } catch (error) {
+    // Retry a dropped connection once. Never override a server permission decision.
+    if (!(error instanceof TypeError)) throw error;
+    return api("/leads/assignment-permissions");
+  }
+};
 
 export const getTeamLeads = () => api("/leads/team");
 export const getTeamMember = (id, signal) => api(`/leads/team/${encodeURIComponent(id)}`, { signal });

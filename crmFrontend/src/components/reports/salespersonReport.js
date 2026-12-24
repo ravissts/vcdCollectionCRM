@@ -1,4 +1,4 @@
-const pendingStatuses = new Set(["Pending", "New", "Assigned", "Contacted", "Interested", "Confirmed", "In Progress", "Requirement Collected", "Site Visit Scheduled", "Site Visit Completed", "Estimation in Progress", "Quotation Prepared", "Under Verification", "Approved", "Negotiation", "Follow-up", "On Hold"]);
+export const pendingStatuses = new Set(["Pending", "New", "Assigned", "Contacted", "Interested", "Confirmed", "In Progress", "Requirement Collected", "Site Visit Scheduled", "Site Visit Completed", "Estimation in Progress", "Quotation Prepared", "Under Verification", "Approved", "Negotiation", "Follow-up", "On Hold"]);
 
 export function buildSalespersonReport(users, leads) {
   const rows = new Map(users.filter((user) => user.role !== "Admin").map((user) => [String(user._id || user.id), { id: String(user._id || user.id), name: user.name, assigned: 0, won: 0, lost: 0, pending: 0 }]));

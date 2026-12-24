@@ -2,6 +2,10 @@ import english from "../../locales/en/translation.json";
 import { requirementLabels } from "./leadRequirementFields";
 import leadStatuses from "./leadStatus";
 
+export function assigneeId(person) {
+  return String((typeof person === "object" ? person?._id ?? person?.id : person) ?? "");
+}
+
 const knownLeadStatuses = new Set([...leadStatuses, "Interested", "Confirmed", "In Progress", "Converted"]);
 
 const valueGroups = {
@@ -72,7 +76,8 @@ export function leadErrorLabel(t, { message, fallback }) {
   if (assignmentMessages?.[normalizeMessage(message)]) return assignmentMessages[normalizeMessage(message)];
   if (normalizeMessage(message) === "Mobile number already exists") return t("leadForm.duplicateMobile", { defaultValue: "Mobile number already exists" });
   if (normalizeMessage(message) === "Email address already exists") return t("leadForm.duplicateEmail", { defaultValue: "Email address already exists" });
-  if (normalizeMessage(message) === "Mobile number must contain exactly 10 digits") return t("leadForm.mobileValidation", { defaultValue: "Mobile number must contain exactly 10 digits" });
+  if (normalizeMessage(message) === "Mobile number must contain 10 or 11 digits") return t("leadForm.mobileValidation", { defaultValue: "Mobile number must contain 10 or 11 digits" });
+  if (normalizeMessage(message) === "Alternate mobile number must contain 10 or 11 digits") return t("leadForm.validation.alternateMobile", { defaultValue: message });
   const key = errors.get(normalizeMessage(message));
   if (key) return t(key);
   const fields = message?.match(/^You are not allowed to update: (.+)$/)?.[1];

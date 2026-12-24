@@ -16,7 +16,7 @@ test("creation validation reports every invalid and duplicate field in form orde
     const fields = [field("customerName", "  ", { valid: true }), field("mobileNumber", "123", { valid: false, patternMismatch: true }, "tel"), field("emailAddress", "bad", { valid: false, typeMismatch: true }, "email")];
     const errors = validateLeadCreation(fields, [], translate);
     assert.deepEqual(errors.map(error => error.field), ["customerName", "mobileNumber", "emailAddress"]);
-    assert.match(errors[0].message, /required/i); assert.match(errors[1].message, /10 digits/); assert.match(errors[2].message, /valid email/i);
+    assert.match(errors[0].message, /required/i); assert.match(errors[1].message, /10 or 11 digits/); assert.match(errors[2].message, /valid email/i);
     const duplicates = validateLeadCreation([field("customerName", "Name", { valid: true }), field("mobileNumber", "9000000001", { valid: true }, "tel"), field("emailAddress", "PERSON@example.com", { valid: true }, "email")], [{ mobileNumber: "9000000001", emailAddress: "person@example.com" }], translate);
     assert.deepEqual(duplicates.map(error => error.field), ["mobileNumber", "emailAddress"]);
     const actions = [];
@@ -60,14 +60,14 @@ test("lead email is optional, trimmed, and rejects malformed addresses", async (
 });
 
 
-test("alternate mobile is optional and requires exactly 10 digits without truncation", async () => {
+test("alternate mobile is optional and requires 10 or 11 digits without truncation", async () => {
   const server = await createServer({ server: { middlewareMode: true }, appType: "custom", logLevel: "silent" });
   try {
     const { validateLeadCreation } = await server.ssrLoadModule("/src/components/leads/leadCreationValidation.js");
-    for (const value of ["123456789", "12345678901", "123456789a", "12345-7890", " "]) {
+    for (const value of ["123456789", "123456789012", "123456789a", "12345-7890", " "]) {
       const errors = validateLeadCreation([field("alternateContactNumber", value, { valid: true }, "tel")], [], translate);
-      assert.equal(errors.length, 1); assert.match(errors[0].message, /alternate mobile.*10 digits/i);
+      assert.equal(errors.length, 1); assert.match(errors[0].message, /alternate mobile.*10 or 11 digits/i);
     }
-    for (const value of ["", "9876543210"]) assert.deepEqual(validateLeadCreation([field("alternateContactNumber", value, { valid: true }, "tel")], [], translate), []);
+    for (const value of ["", "9876543210", "09876543210"]) assert.deepEqual(validateLeadCreation([field("alternateContactNumber", value, { valid: true }, "tel")], [], translate), []);
   } finally { await server.close(); }
 });

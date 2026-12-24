@@ -129,10 +129,11 @@ function MaterialCategories({ user }) {
               categoryId: category._id,
               data: subResponse?.data || [],
             };
-          } catch {
+          } catch (err) {
             return {
               categoryId: category._id,
               data: [],
+              error: err.message || "Unable to load subcategories.",
             };
           }
         })
@@ -145,6 +146,8 @@ function MaterialCategories({ user }) {
       });
 
       setSubcategoriesByCategory(groupedSubcategories);
+      const failed = results.find((item) => item.error);
+      if (failed) setError(failed.error);
     } catch (err) {
       setError(err.message || "Unable to load categories.");
     } finally {
@@ -404,7 +407,7 @@ function MaterialCategories({ user }) {
           <button
             type="button"
             onClick={() => openCategoryModal()}
-            className="inline-flex items-center gap-2 rounded-lg bg-[#252525] px-4 py-2.5 text-sm font-medium text-white hover:bg-[#3A3A3A]"
+            className="inline-flex items-center gap-2 rounded-lg bg-[#252525] px-4 py-2.5 text-sm font-medium text-white"
           >
             <Plus size={16} />
             {t("materialUi.addCategory")}
@@ -528,7 +531,7 @@ function MaterialCategories({ user }) {
                           <button
                             type="button"
                             onClick={() => openSubcategoryModal(category)}
-                            className="inline-flex items-center gap-1.5 rounded-lg bg-[#252525] px-3 py-2 text-xs font-medium text-white hover:bg-[#3A3A3A]"
+                            className="inline-flex items-center gap-1.5 rounded-lg bg-[#252525] px-3 py-2 text-xs font-medium text-white"
                           >
                             <Plus size={14} />
                             {t("materialUi.addSubcategory")}

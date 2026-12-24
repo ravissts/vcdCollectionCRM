@@ -24,10 +24,7 @@ test("material labels and validation switch languages while preserving data and 
       await i18n.changeLanguage(language);
       const list = render(React.createElement(Materials, { user: { role: "Admin" } }));
       assert.ok(list.includes(catalog.materialUi.manageCategories));
-      for (const [value, label] of Object.entries(catalog.materialUi.filterCategories)) {
-        assert.ok(list.includes(`value="${value.replaceAll("&", "&amp;")}"`));
-        assert.ok(list.includes(label.replaceAll("&", "&amp;")));
-      }
+      assert.ok(list.includes(catalog.materialUi.loadingCategories));
       const categories = render(React.createElement(Categories, { user: { role: "Admin" } }));
       assert.ok(categories.includes(catalog.materialUi.categoriesTitle));
       assert.ok(categories.includes(catalog.materialUi.searchCategory));

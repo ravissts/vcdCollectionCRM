@@ -105,13 +105,20 @@ function Leads({ user, initialStatusFilter = "All", notificationRecord }) {
   }, [user?.id, user?._id]);
 
   useEffect(() => {
-    let active = true;
-    const refresh = () => getAssignmentPermissions().then(({ data }) => {
-      if (active) setAssignmentAccess({ assign: data?.assign === true, reassign: data?.reassign === true, bulkAssign: data?.bulkAssign === true });
-    }).catch(() => { if (active) setAssignmentAccess({ assign: false, reassign: false, bulkAssign: false }); });
-    refresh(); window.addEventListener("focus", refresh);
-    return () => { active = false; window.removeEventListener("focus", refresh); };
-  }, [user?.id]);
+    let latest = 0;
+    const refresh = async () => {
+      const request = ++latest;
+      try {
+        const { data } = await getAssignmentPermissions();
+        if (request === latest) setAssignmentAccess({ assign: data?.assign === true, reassign: data?.reassign === true, bulkAssign: data?.bulkAssign === true });
+      } catch {
+        if (request === latest) setAssignmentAccess({ assign: false, reassign: false, bulkAssign: false });
+      }
+    };
+    refresh();
+    window.addEventListener("focus", refresh);
+    return () => { latest++; window.removeEventListener("focus", refresh); };
+  }, [user?.id, user?._id, user?.role, showForm, viewLead?._id]);
 
   useEffect(() => {
     let active = true;
@@ -304,7 +311,6 @@ function Leads({ user, initialStatusFilter = "All", notificationRecord }) {
           assignedIds.has(lead._id)
             ? {
                 ...lead,
-                leadStatus: String(lead.assignedSalesPerson?._id || lead.assignedSalesPerson || "") !== String(data.assignedSalesPerson._id) ? "Assigned" : lead.leadStatus,
                 assignedSalesPerson: data.assignedSalesPerson,
               }
             : lead
@@ -387,12 +393,12 @@ function Leads({ user, initialStatusFilter = "All", notificationRecord }) {
   const handleSubmitLead = async (formData) => {
     if (selectedLead ? !canEditLead(selectedLead) : !canCreateLead) return;
 
-    if (!selectedLead) {
-      const duplicateMessage = duplicateLeadMessage(leads, formData);
-      if (duplicateMessage) {
-        setCreationError({ message: duplicateMessage, fallback: "leads.errors.save" });
-        return;
-      }
+    const otherLeads = selectedLead ? leads.filter((lead) => String(lead._id) !== String(selectedLead._id)) : leads;
+    const duplicateMessage = duplicateLeadMessage(otherLeads, formData);
+    if (duplicateMessage) {
+      const showError = selectedLead ? setError : setCreationError;
+      showError({ message: duplicateMessage, fallback: "leads.errors.save" });
+      return;
     }
 
     try {

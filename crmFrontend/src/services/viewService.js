@@ -8,3 +8,4 @@ export const getDashboardUsers = () => api("/dashboard/users");
 export const getDashboardQuotations = () => api("/dashboard/quotations");
 export const getReportLeads = () => api("/reports/leads");
 export const getReportUsers = () => api("/reports/users");
+export const getSalespersonReportDetail = (id, signal) => api(`/reports/salespeople/${encodeURIComponent(id)}`, { signal });

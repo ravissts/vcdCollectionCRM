@@ -10,7 +10,7 @@ const chinese = {
   "Name, email, password and role are required": "姓名、邮箱、密码和角色为必填项。",
   "Invalid email, mobile number or password": "邮箱、手机号码或密码无效。",
   "Please enter a valid email address.": "请输入有效的电子邮箱。",
-  "Mobile number must contain exactly 10 digits.": "手机号码必须为 10 位数字。",
+  "Mobile number must contain 10 or 11 digits.": "手机号码必须为 10 或 11 位数字。",
   "Password must contain at least 8 characters": "密码至少需要 8 个字符。",
   "Email already exists": "电子邮箱已存在。",
   "Mobile number already exists": "手机号码已存在。",

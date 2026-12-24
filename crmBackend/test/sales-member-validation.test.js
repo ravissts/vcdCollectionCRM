@@ -17,7 +17,7 @@ test("team member create and edit enforce unique contacts and safely update pass
     const create = async (body) => { const res = response(); await createUser({ user: { id: actor, role: "Admin" }, body }, res); return res; };
     const update = async (id, body) => { const res = response(); await updateUser({ user: { id: actor, role: "Admin" }, params: { id: String(id) }, body }, res); return res; };
     const member = { name: "Member", email: "member@example.com", mobile: "9876543210", password: "originalPassword", role: "Sales Executive" };
-    for (const mobile of ["123456789", "12345678901", "98765-43210", "abcdefghij"]) {
+    for (const mobile of ["123456789", "123456789012", "98765-43210", "abcdefghij"]) {
       assert.equal((await create({ ...member, mobile })).code, 400);
     }
     for (const email of ["bad", "bad@domain", "bad..name@example.com", "bad@-example.com"]) {
@@ -27,17 +27,17 @@ test("team member create and edit enforce unique contacts and safely update pass
     assert.equal(first.code, 201, JSON.stringify(first.body));
     const id = first.body.data._id;
     assert.equal(first.body.data.password, undefined);
-    const duplicateEmail = await create({ ...member, email: " MEMBER@EXAMPLE.COM ", mobile: "1111111111" });
+    const duplicateEmail = await create({ ...member, email: " MEMBER@EXAMPLE.COM ", mobile: "11111111111" });
     assert.equal(duplicateEmail.code, 409); assert.match(duplicateEmail.body.message, /email.*exists/i);
     const duplicateMobile = await create({ ...member, email: "second@example.com", mobile: "9876543210" });
     assert.equal(duplicateMobile.code, 409); assert.match(duplicateMobile.body.message, /mobile.*exists/i);
-    const second = await create({ ...member, email: "second@example.com", mobile: "1111111111" });
+    const second = await create({ ...member, email: "second@example.com", mobile: "11111111111" });
     assert.equal(second.code, 201);
     const other = second.body.data._id;
     await User.collection.updateOne({ _id: id }, { $set: { mobile: "(98765) 43210" } });
     const legacyMobile = await create({ ...member, email: "legacy-check@example.com", mobile: "9876543210" });
     assert.equal(legacyMobile.code, 409);
-    assert.equal((await update(id, { email: "other@example.com", mobile: "1111111111" })).code, 409);
+    assert.equal((await update(id, { email: "other@example.com", mobile: "11111111111" })).code, 409);
     assert.equal((await update(id, { email: "SECOND@example.com" })).code, 409);
     assert.equal((await update(id, { email: "member@example.com", mobile: "9876543210", password: "" })).code, 200);
     let stored = await User.findById(id).select("+password");

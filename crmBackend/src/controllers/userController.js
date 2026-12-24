@@ -7,7 +7,7 @@ const notificationEvents = require("../services/notificationEvents");
 const supportedRoles = User.schema.path("role").enumValues;
 const normalizeMobile = (value) => value.trim().replace(/[\s().-]/g, "");
 const validEmail = (value) => /^[a-zA-Z0-9.!#$%&'*+/=?^_`{|}~-]+@[a-zA-Z0-9](?:[a-zA-Z0-9-]*[a-zA-Z0-9])?(?:\.[a-zA-Z0-9](?:[a-zA-Z0-9-]*[a-zA-Z0-9])?)+$/.test(value.trim()) && !value.trim().split("@")[0].includes("..");
-const validMobile = (value) => value === "" || /^\d{10}$/.test(value);
+const validMobile = (value) => value === "" || /^\d{10,11}$/.test(value);
 const escapeRegex = (value) => value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
 async function duplicateEmail(email, excludeId, session) {
@@ -15,7 +15,7 @@ async function duplicateEmail(email, excludeId, session) {
   await User.db.collection("user_contact_locks").updateOne(
     { _id: `email:${normalized}` }, { $inc: { version: 1 } }, { upsert: true, session }
   );
-  return Boolean(await User.exists({ email: { $regex: `^${escapeRegex(normalized)}$`, $options: "i" }, ...(excludeId ? { _id: { $ne: excludeId } } : {}) }).session(session));
+  return Boolean(await User.exists({ email: { $regex: `^\\s*${escapeRegex(normalized)}\\s*$`, $options: "i" }, ...(excludeId ? { _id: { $ne: excludeId } } : {}) }).session(session));
 }
 
 async function duplicateMobile(mobile, excludeId, session) {
@@ -90,7 +90,7 @@ const createUser = async (req, res) => {
     }
 
     if (!validEmail(email)) return res.status(400).json({ success: false, message: "Please enter a valid email address." });
-    if (mobile != null && !validMobile(mobile)) return res.status(400).json({ success: false, message: "Mobile number must contain exactly 10 digits." });
+    if (mobile != null && !validMobile(mobile)) return res.status(400).json({ success: false, message: "Mobile number must contain 10 or 11 digits." });
 
     await notificationEvents.ensureNotificationIndexes();
     const user = await contactTransaction(async (session) => {
@@ -195,7 +195,7 @@ const updateUser = async (req, res) => {
       return res.status(400).json({ success: false, message: "Invalid email, mobile number or password" });
     }
     if (updateData.email != null && !validEmail(updateData.email)) return res.status(400).json({ success: false, message: "Please enter a valid email address." });
-    if (updateData.mobile != null && !validMobile(updateData.mobile)) return res.status(400).json({ success: false, message: "Mobile number must contain exactly 10 digits." });
+    if (updateData.mobile != null && !validMobile(updateData.mobile)) return res.status(400).json({ success: false, message: "Mobile number must contain 10 or 11 digits." });
     if (typeof password === "string" && password.trim() && password.length < 8) return res.status(400).json({ success: false, message: "Password must contain at least 8 characters" });
     if (typeof updateData.mobile === "string") updateData.mobile = normalizeMobile(updateData.mobile) || undefined;
     // The role reference is resolved from the role name supplied by Sales Team.

@@ -19,7 +19,7 @@ test("terminal, legacy converted and unknown statuses are locked for sales", () 
 
 test("assigned status remains visible in the editor without becoming a manual choice", () => {
   assert.equal(editableDisplayStatus("Assigned"), "Assigned");
-  assert.equal(editableDisplayStatus("New"), "Pending");
+  assert.equal(editableDisplayStatus("New"), "New");
   assert.equal(editableDisplayStatus("Follow-up"), "Follow-up");
   assert.equal(standardStatuses.includes("Assigned"), false);
   assert.equal(isSalesStatusLocked("Assigned"), false);

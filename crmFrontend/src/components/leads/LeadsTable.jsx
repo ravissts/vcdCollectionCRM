@@ -8,8 +8,6 @@ function LeadsTable({
   canEditLead,
   canDeleteLead,
   selection,
-  isSalesExecutive = false,
-  isTeamMember = isSalesExecutive,
 }) {
   const { t, i18n } = useTranslation();
   const locale = leadLocale(i18n);
@@ -115,7 +113,7 @@ function LeadsTable({
                   </td>
 
                   <td className="px-3 py-3 text-sm text-[#555149]">
-                    {leadValueLabel(t, "leadStatus", isTeamMember && lead.leadStatus === "Assigned" ? "New" : lead.leadStatus) || "-"}
+                    {leadValueLabel(t, "leadStatus", lead.leadStatus) || "-"}
                   </td>
 
                   <td className="px-3 py-3">

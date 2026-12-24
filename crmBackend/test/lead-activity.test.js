@@ -326,12 +326,11 @@ for (const withAssignee of [false, true]) {
     assert.ok(await stored(id));
     assert.equal(await Lead.countDocuments(), 1);
     const records = await events(id);
-    assert.equal(records.length, withAssignee ? 3 : 1);
-    assert.equal((await stored(id)).leadStatus, withAssignee ? "Assigned" : "New");
+    assert.equal(records.length, withAssignee ? 2 : 1);
+    assert.equal((await stored(id)).leadStatus, "New");
     assertEvent(records.find((record) => record.action === "LEAD_CREATED"), id, "admin", "LEAD_CREATED", []);
     if (withAssignee) {
       assertEvent(records.find((record) => record.action === "LEAD_ASSIGNED"), id, "admin", "LEAD_ASSIGNED", [["assignedSalesPerson", null, users.salesA.id]], "Lead assigned at creation");
-      assertEvent(records.find((record) => record.action === "LEAD_UPDATED"), id, "admin", "LEAD_UPDATED", [["leadStatus", "New", "Assigned"]], "Lead status updated on assignment");
     }
   });
 }
@@ -483,7 +482,7 @@ test("Project type changes preserve requirements and record only actual field ch
   };
   expectStatus(await update(id, "salesA", { requirements }), 200);
   expectStatus(await update(id, "salesA", { requirements }), 200);
-  assert.equal((await events(id)).length, 4);
+  assert.equal((await events(id)).length, 3);
   const changes = Object.entries(requirements).map(([field, value]) => [
     `requirements.${field}`,
     field === "siteVisitRequired" ? true : null,
@@ -601,11 +600,11 @@ test("Admin can save all four Overview fields on another user's lead", async () 
   };
   const path = `${endpoint(id)}/drawer`;
   expectStatus(await request("PUT", path, users.admin.token, payload), 200);
-  expectStatus(await request("PUT", path, users.admin.token, { ...payload, leadStatus: "Assigned", remarks: "" }), 200);
+  expectStatus(await request("PUT", path, users.admin.token, { ...payload, remarks: "" }), 200);
   const records = await events(id);
   assert.equal(records.length, 2);
   assertEvent(records.find(record => record.action === "LEAD_UPDATED"), id, "admin", "LEAD_UPDATED",
-    changes.slice(0, 3).map(([field, , oldValue, newValue]) => [field, oldValue, field === "leadStatus" ? "Assigned" : field === "remarks" ? "Site visit booked" : newValue]));
+    changes.slice(0, 3).map(([field, , oldValue, newValue]) => [field, oldValue, field === "leadStatus" ? "Contacted" : field === "remarks" ? "Site visit booked" : newValue]));
   assertEvent(records.find(record => record.action === "LEAD_ASSIGNED"), id, "admin", "LEAD_ASSIGNED", [
     ["assignedSalesPerson", users.salesA.id, users.leader.id],
   ]);
@@ -746,7 +745,7 @@ test("updateLead logs changed assignment once and keeps mixed changes separate",
   assertEvent(records.find(event => event.action === "LEAD_ASSIGNED"), id, "admin", "LEAD_ASSIGNED",
     [["assignedSalesPerson", users.salesA.id, users.salesB.id]]);
   assertEvent(records.find(event => event.action === "LEAD_UPDATED"), id, "admin", "LEAD_UPDATED",
-    [["remarks", "Initial note", "Reassigned"], ["leadStatus", "New", "Assigned"]]);
+    [["remarks", "Initial note", "Reassigned"]]);
 });
 
 test("updateLead tracks assignment from null and explicit unassignment", async () => {
@@ -758,7 +757,7 @@ test("updateLead tracks assignment from null and explicit unassignment", async (
   expectStatus(await update(id, "admin", { assignedSalesPerson: null }), 200);
   assert.equal((await stored(id)).assignedSalesPerson, null);
   const records = await events(id);
-  assert.equal(records.length, 3);
+  assert.equal(records.length, 2);
   for (const [previous, next] of [[null, users.salesA.id], [users.salesA.id, null]]) {
     assertEvent(records.find(event => event.action === "LEAD_ASSIGNED" && event.changes[0].oldValue === previous), id, "admin", "LEAD_ASSIGNED",
       [["assignedSalesPerson", previous, next]]);
@@ -774,7 +773,7 @@ for (const target of ["missing", "inactive", "admin"]) {
   });
 }
 
-for (const actor of ["admin", "salesA", "leader"]) {
+for (const actor of ["salesA", "leader"]) {
   test(`updateLead blocks a changed or cleared estimatedProjectBudget for ${actor}`, async () => {
     const { id } = await seed({ assignedSalesPerson: users[actor].id });
     for (const budget of [275000, null, ""]) {
@@ -783,6 +782,17 @@ for (const actor of ["admin", "salesA", "leader"]) {
     await assertRejectedUpdate(id, actor, { estimatedProjectBudget: "invalid" }, 400);
   });
 }
+
+test("Admin can update the estimated project budget through the full edit and read it back", async () => {
+  const { id } = await seed({ estimatedProjectBudget: 250000 });
+  await assertRejectedUpdate(id, "admin", { estimatedProjectBudget: "invalid" }, 400);
+  await assertRejectedUpdate(id, "admin", { estimatedProjectBudget: -1 }, 400);
+  expectStatus(await update(id, "admin", { estimatedProjectBudget: 275000 }), 200);
+  assert.equal((await stored(id)).estimatedProjectBudget, 275000);
+  const detail = await request("GET", `/api/leads/${id}`, users.admin.token);
+  expectStatus(detail, 200);
+  assert.equal(detail.body.data.estimatedProjectBudget, 275000);
+});
 
 for (const actor of ["admin", "salesA"]) {
   test(`updateLead accepts equal and unset budget representations for ${actor}`, async () => {
@@ -835,10 +845,10 @@ for (const target of ["leader", "salesB"]) {
     }
     for (const [id, oldValue] of [[first.id, null], [second.id, users.salesA.id]]) {
       const records = await events(id);
-      assert.equal(records.length, 2);
+      assert.equal(records.length, 1);
+      assert.equal((await stored(id)).leadStatus, "New");
       assertEvent(records.find((record) => record.action === "LEAD_ASSIGNED"), id, "admin", "LEAD_ASSIGNED",
         [["assignedSalesPerson", oldValue, users[target].id]], "Lead assigned through bulk assignment");
-      assertEvent(records.find((record) => record.action === "LEAD_UPDATED"), id, "admin", "LEAD_UPDATED", [["leadStatus", "New", "Assigned"]], "Lead status updated on assignment");
     }
     for (const id of [first.id, second.id, third.id]) {
       assert.equal(String((await stored(id)).assignedSalesPerson), users[target].id);
@@ -995,7 +1005,7 @@ test("bulkAssignLeads preserves consistency and can be retried after an audit wr
   const auditAfterFailure = await LeadActivity.countDocuments();
   expectStatus(await bulk("admin", payload), 200);
   assert.deepEqual([assignees, auditAfterFailure, await LeadActivity.countDocuments()], [
-    ["", users.salesA.id], 0, 4,
+    ["", users.salesA.id], 0, 2,
   ]);
 });
 
@@ -1136,7 +1146,7 @@ test("team member detail returns only the authenticated leader's member and assi
     assert.equal(detail.body.data.mobile, "9000011111");
     assert.equal(detail.body.data.department, "Sales");
     assert.deepEqual(new Set(detail.body.data.leads.map(item => item._id)), new Set([own.id, legacy.id, String(stringAssignedId)]));
-    assert.equal(detail.body.data.leads.find(item => item._id === legacy.id).leadStatus, "Assigned");
+    assert.equal(detail.body.data.leads.find(item => item._id === legacy.id).leadStatus, null);
     assert.equal(detail.body.data.leads.find(item => item._id === String(stringAssignedId)).leadStatus, "Pending");
     const teamList = await request("GET", "/api/leads/team", users.leader.token);
     expectStatus(teamList, 200);
@@ -1184,7 +1194,7 @@ test("team lead drill-down exposes only the selected member's current lead works
     const legacyResult = await request("GET", `/api/leads/team/${users.salesA.id}/leads/${legacy.id}`, users.leader.token);
     expectStatus(legacyResult, 200);
     assert.doesNotMatch(JSON.stringify(legacyResult.body), /legacy secret/);
-    assert.equal(legacyResult.body.data.lead.leadStatus, "Assigned");
+    assert.equal(legacyResult.body.data.lead.leadStatus, null);
     expectStatus(await request("GET", `/api/leads/team/${users.salesA.id}/leads/${other.id}`, users.leader.token), 404);
     expectStatus(await request("GET", path, users.salesA.token), 403);
     await Lead.updateOne({ _id: lead._id }, { $set: { assignedSalesPerson: users.salesB.id } });

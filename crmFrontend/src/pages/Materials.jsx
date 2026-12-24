@@ -13,24 +13,9 @@ import MaterialForm from "../components/materials/MaterialForm";
 import MaterialDetailsModal from "../components/materials/MaterialDetailsModal";
 import MaterialCategories from "./MaterialCategories";
 import { materialMessage } from "../components/materials/materialUi";
-
-const categories = {
-  "Board & Panel Materials": ["Plywood", "MDF", "HDHMR", "HDF", "Particle Board", "Block Board", "WPC Board", "PVC Board"],
-  "Surface Finishing Materials": ["Laminate", "Acrylic Sheet", "Veneer", "PU Polish", "Duco Paint", "PVC Laminate", "Membrane Finish", "Edge Banding"],
-  "Hardware & Accessories": ["Hinges", "Drawer Channels", "Handles", "Tandem Box", "Kitchen Baskets", "Locks", "Screws", "Hydraulic Fittings"],
-  "Stone & Countertop": ["Marble", "Granite", "Quartz", "Artificial Marble", "Solid Surface", "Countertop Slabs"],
-  "False Ceiling Materials": ["Gypsum Board", "POP", "Metal Framework", "PVC Ceiling Panel", "Ceiling Channels"],
-  "Flooring Materials": ["Wooden Flooring", "Vinyl Flooring", "Laminate Flooring", "Tiles", "Marble Flooring", "Carpet"],
-  "Electrical Materials": ["Wires", "Switches", "Sockets", "LED Lights", "Spotlights", "Profile Lights", "LED Strips"],
-  "Glass & Mirror": ["Toughened Glass", "Clear Glass", "Frosted Glass", "Mirror", "Decorative Glass", "Aluminium Profiles"],
-  "Furniture & Upholstery": ["Fabric", "Leatherette", "Foam", "Wooden Frames", "Sofa Accessories", "Furniture Legs"],
-  "Civil & Paint Materials": ["Cement", "Wall Putty", "Primer", "Paint", "Tile Adhesive", "Grout", "Waterproofing"],
-  "Decorative Materials": ["Wall Panels", "Wallpapers", "Louvers", "Decorative Sheets", "Mouldings"],
-  "Doors & Windows": ["Flush Doors", "Wooden Doors", "Aluminium Windows", "UPVC Windows", "Door Frames"],
-  "Plumbing Materials": ["Pipes", "Faucets", "Washbasins", "Bathroom Fittings", "Shower Accessories"],
-  "Curtains & Blinds": ["Curtains", "Roller Blinds", "Roman Blinds", "Curtain Rods", "Tracks"],
-  "Miscellaneous Materials": ["Other Interior Materials"],
-};
+import { categoryLabel } from "../components/materials/categoryLabel";
+import { getAllCategories, getSubcategories } from "../services/materialCategoryService";
+import { filterCategoryOptions, filterSubcategoryOptions } from "../components/materials/filterOptions";
 
 const inputClass =
   "w-full rounded-lg border border-[#E4E0D8] bg-white px-3 py-2 text-sm text-[#252525] focus:outline-none focus:ring-2 focus:ring-[#B99550]";
@@ -49,10 +34,16 @@ const initialFilters = {
 };
 
 export default function Materials({ user }) {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
 
   const [materials, setMaterials] = useState(null);
   const [filters, setFilters] = useState(initialFilters);
+  const [categories, setCategories] = useState([]);
+  const [subcategoryResult, setSubcategoryResult] = useState({ categoryId: null, data: [] });
+  const [categoriesLoading, setCategoriesLoading] = useState(true);
+  const [subcategoriesLoading, setSubcategoriesLoading] = useState(false);
+  const [categoryError, setCategoryError] = useState("");
+  const [subcategoryError, setSubcategoryError] = useState("");
 
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
@@ -93,6 +84,36 @@ export default function Materials({ user }) {
 
     return () => controller.abort();
   }, [reload]);
+
+  useEffect(() => {
+    if (showCategories) return undefined;
+    let current = true;
+    setCategoriesLoading(true);
+    setCategoryError("");
+    getAllCategories().then(({ data }) => {
+      if (current) setCategories(Array.isArray(data) ? data : []);
+    }).catch((err) => { if (current) { setCategories([]); setCategoryError(err.message || "Unable to load categories."); } })
+      .finally(() => { if (current) setCategoriesLoading(false); });
+    return () => { current = false; };
+  }, [showCategories, reload]);
+
+  const selectedCategory = categories.find((item) => item.categoryName === filters.category);
+  const selectedCategoryId = selectedCategory?._id;
+  useEffect(() => {
+    let current = true;
+    setSubcategoryResult({ categoryId: null, data: [] });
+    setSubcategoryError("");
+    if (showCategories || !selectedCategoryId) { setSubcategoriesLoading(false); return () => { current = false; }; }
+    setSubcategoriesLoading(true);
+    getSubcategories(selectedCategoryId).then(({ data }) => {
+      if (current) setSubcategoryResult({ categoryId: selectedCategoryId, data: Array.isArray(data) ? data : [] });
+    }).catch((err) => { if (current) setSubcategoryError(err.message || "Unable to load subcategories."); })
+      .finally(() => { if (current) setSubcategoriesLoading(false); });
+    return () => { current = false; };
+  }, [selectedCategoryId, showCategories, reload]);
+
+  const categoryOptions = filterCategoryOptions(categories, materials || []);
+  const subcategoryOptions = filterSubcategoryOptions(subcategoryResult.categoryId === selectedCategoryId ? subcategoryResult.data : [], materials || [], filters.category);
 
   const brands = [
     ...new Set(
@@ -261,7 +282,7 @@ export default function Materials({ user }) {
                 setSelectedMaterial(null);
                 setShowForm(true);
               }}
-              className={`${buttonClass} bg-[#24231F] text-white`}
+              className={`${buttonClass.replace("hover:bg-[#E9E1D1]", "")} bg-[#24231F] text-white`}
             >
               + {t("materials.add")}
             </button>
@@ -293,10 +314,11 @@ export default function Materials({ user }) {
               }
             >
               <option value="">{t("materials.allCategories")}</option>
-              {Object.keys(categories).map((category) => (
-                <option key={category} value={category}>{t("materialUi.filterCategories", { returnObjects: true })[category] || category}</option>
+              {categoryOptions.map((category) => (
+                <option key={category.categoryName} value={category.categoryName}>{categoryLabel(category, i18n.resolvedLanguage)}</option>
               ))}
             </select>
+            {categoriesLoading ? <span role="status">{t("materialUi.loadingCategories")}</span> : !categoryError && !categoryOptions.length ? <span>{t("materialUi.noCategories")}</span> : null}
           </label>
 
           <label className="space-y-1 text-xs text-[#858078]">
@@ -312,12 +334,11 @@ export default function Materials({ user }) {
               <option value="">
                 {t("materials.allSubcategories")}
               </option>
-              {(categories[filters.category] || []).map(
-                (subcategory) => (
-                  <option key={subcategory} value={subcategory}>{t("materialUi.filterSubcategories", { returnObjects: true })[subcategory] || subcategory}</option>
-                )
-              )}
+              {subcategoryOptions.map((subcategory) => (
+                <option key={subcategory} value={subcategory}>{subcategory}</option>
+              ))}
             </select>
+            {subcategoriesLoading ? <span role="status">{t("materialUi.loadingSubcategories")}</span> : filters.category && !subcategoryError && !subcategoryOptions.length ? <span>{t("materialUi.noSubcategories")}</span> : null}
           </label>
 
           <label className="space-y-1 text-xs text-[#858078]">
@@ -390,6 +411,7 @@ export default function Materials({ user }) {
       </section>
 
       {/* Error and Notice */}
+      {(categoryError || subcategoryError) && <div role="alert" className="flex flex-wrap items-center gap-3 rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-700"><span>{materialMessage(t, categoryError || subcategoryError)}</span><button type="button" className={buttonClass} onClick={refresh}>{t("materials.retry")}</button></div>}
       {error && (
         <div
           role="alert"
@@ -425,7 +447,6 @@ export default function Materials({ user }) {
           key={drawer.id}
           materialId={drawer.id}
           initialEdit={isAdmin && drawer.edit}
-          categories={categories}
           onClose={() => setDrawer(null)}
           onUpdated={() => {
             refresh();
@@ -437,7 +458,6 @@ export default function Materials({ user }) {
       {/* Add / Edit Material */}
       {isAdmin && showForm && (
         <MaterialForm
-          categories={categories}
           material={selectedMaterial}
           onCancel={() => setShowForm(false)}
           onCreated={() => {

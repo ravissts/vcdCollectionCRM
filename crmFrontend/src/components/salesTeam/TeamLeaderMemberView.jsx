@@ -26,7 +26,7 @@ export default function TeamLeaderMemberView({ user, viewer, onClose, onEdit }) 
     let active = true;
     getAssignmentPermissions().then(({ data }) => { if (active) setAssignmentAccess({ assign: data?.assign === true, reassign: data?.reassign === true, bulkAssign: data?.bulkAssign === true }); }).catch(() => { if (active) setAssignmentAccess({ assign: false, reassign: false, bulkAssign: false }); });
     return () => { active = false; };
-  }, [viewer?.role]);
+  }, [viewer?.id, viewer?._id, viewer?.role, selectedLead]);
 
   useEffect(() => {
     let active = true;

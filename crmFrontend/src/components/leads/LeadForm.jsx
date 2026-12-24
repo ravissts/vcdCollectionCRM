@@ -1,6 +1,7 @@
+import { guardMobileInput } from "../mobileInput";
 
 import LeadFollowUps from "./LeadFollowUps";
-import { leadValueLabel } from "./leadDisplay";
+import { assigneeId, leadValueLabel } from "./leadDisplay";
 import { projectTypes, propertyTypes } from "./leadRequirementFields";
 import leadStatuses from "./leadStatus";
 import { useTranslation } from "react-i18next";
@@ -62,6 +63,12 @@ function LeadForm({
     }
   }, [validationErrors, initialData]);
 
+  const filterMobile = (event) => {
+    const field = event.currentTarget;
+    field.value = field.value.replace(/[^0-9]/g, "");
+    field.setCustomValidity("");
+  };
+
   const handleSubmit = (event) => {
     event.preventDefault();
 
@@ -81,6 +88,14 @@ function LeadForm({
         if (value !== (initialData.requirementDescriptionI18n?.[key] || "")) translations[key] = value;
         delete leadData[name];
       }
+    }
+
+    if (initialData && leadData.assignedSalesPerson === assignedSalesPerson) {
+      delete leadData.assignedSalesPerson;
+    }
+
+    if (initialData && leadData.leadStatus === initialData.leadStatus) {
+      delete leadData.leadStatus;
     }
 
     // Remove blank top-level values
@@ -112,10 +127,11 @@ function LeadForm({
     return parsedDate.toISOString().split("T")[0];
   };
 
-  const assignedSalesPerson =
-    typeof initialData?.assignedSalesPerson === "object"
-      ? initialData.assignedSalesPerson?._id || ""
-      : initialData?.assignedSalesPerson || "";
+  const assignedSalesPerson = assigneeId(initialData?.assignedSalesPerson);
+  const [selectedAssignee, setSelectedAssignee] = useState(assignedSalesPerson);
+  useEffect(() => {
+    setSelectedAssignee(assignedSalesPerson);
+  }, [initialData?._id, assignedSalesPerson]);
 
   return (
     <>
@@ -168,17 +184,19 @@ function LeadForm({
                 name="mobileNumber"
                 type="tel"
                 inputMode="numeric"
-                pattern="[0-9]{10}"
-                maxLength={initialData ? 10 : undefined}
+                pattern="[0-9]{10,11}"
+                maxLength={11}
+                onBeforeInput={(event) => guardMobileInput(event, t("leadForm.mobileValidation"))}
+                onPaste={(event) => guardMobileInput(event, t("leadForm.mobileValidation"))}
                 defaultValue={initialData?.mobileNumber || ""}
                 placeholder={t("leadForm.placeholders.mobileNumber")}
                 aria-describedby="lead-mobile-help"
-                onInput={(event) => { const digits = event.currentTarget.value.replace(/[^0-9]/g, ""); event.currentTarget.value = initialData ? digits.slice(0, 10) : digits; event.currentTarget.setCustomValidity(""); }}
-                onInvalid={(event) => event.currentTarget.setCustomValidity(t("leadForm.mobileValidation", { defaultValue: "Mobile number must contain exactly 10 digits" }))}
+                onInput={filterMobile}
+                onInvalid={(event) => event.currentTarget.setCustomValidity(t("leadForm.mobileValidation", { defaultValue: "Mobile number must contain 10 or 11 digits" }))}
                 className={inputClass}
                 required
               />
-              <p id="lead-mobile-help" className="mt-1 text-xs text-[#858078]">{t("leadForm.mobileValidation", { defaultValue: "Mobile number must contain exactly 10 digits" })}</p>
+              <p id="lead-mobile-help" className="mt-1 text-xs text-[#858078]">{t("leadForm.mobileValidation", { defaultValue: "Mobile number must contain 10 or 11 digits" })}</p>
             </div>
 
             <div>
@@ -198,6 +216,12 @@ function LeadForm({
                 name="alternateContactNumber"
                 type="tel"
                 inputMode="numeric"
+                pattern="[0-9]{10,11}"
+                maxLength={11}
+                onBeforeInput={(event) => guardMobileInput(event, t("leadForm.validation.alternateMobile"))}
+                onPaste={(event) => guardMobileInput(event, t("leadForm.validation.alternateMobile"))}
+                onInput={filterMobile}
+                onInvalid={(event) => event.currentTarget.setCustomValidity(t("leadForm.validation.alternateMobile", { defaultValue: "Alternate mobile number must contain 10 or 11 digits." }))}
                 defaultValue={initialData?.alternateContactNumber || ""}
                 placeholder={t("leadForm.placeholders.alternateContactNumber")}
                 className={inputClass}
@@ -380,18 +404,20 @@ function LeadForm({
 
   <select
     name="assignedSalesPerson"
-    defaultValue={assignedSalesPerson}
+    {...(initialData
+      ? { value: selectedAssignee, onChange: (event) => setSelectedAssignee(event.target.value) }
+      : { defaultValue: "" })}
     className={inputClass}
     disabled={assigneeLoading || assignees.length === 0}
   >
-    <option value="">
+    {!assignedSalesPerson && <option value="">
       {assigneeLoading
         ? t("leads.loadingTeam")
         : t("leads.selectAssignee")}
-    </option>
+    </option>}
 
     {!assignees.some(
-      (person) => person._id === assignedSalesPerson
+      (person) => assigneeId(person) === assignedSalesPerson
     ) && assignedSalesPerson && (
       <option value={assignedSalesPerson}>
         {initialData?.assignedSalesPerson?.name || t("leadDrawer.currentAssignee")}
@@ -399,7 +425,7 @@ function LeadForm({
     )}
 
     {assignees.map((person) => (
-      <option key={person._id} value={person._id}>
+      <option key={person._id} value={initialData ? assigneeId(person) : person._id}>
         {person.name} ({leadValueLabel(t, "role", person.role)})
       </option>
     ))}
@@ -424,6 +450,9 @@ function LeadForm({
                 defaultValue={initialData?.leadStatus || "New"}
                 className={inputClass}
               >
+                {initialData.leadStatus && !leadStatuses.includes(initialData.leadStatus) && (
+                  <option value={initialData.leadStatus} disabled>{leadValueLabel(t, "leadStatus", initialData.leadStatus)}</option>
+                )}
                 {leadStatuses.map((status) => (
                   <option key={status} value={status}>
                     {leadValueLabel(t, "leadStatus", status)}

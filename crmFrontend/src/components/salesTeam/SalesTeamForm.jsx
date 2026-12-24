@@ -1,3 +1,4 @@
+import { guardMobileInput } from "../mobileInput";
 import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { duplicateMemberMessage } from "./memberDuplicateValidation";
@@ -23,10 +24,11 @@ function SalesTeamForm({
     "block text-sm font-medium text-[#555149] mb-2";
 
   const localizeValidity = (field) => {
+    const mobileError = field.name === "mobile" && field.validity.customError;
     field.setCustomValidity("");
     if (field.validity.valueMissing) field.setCustomValidity(t("teamUi.validation.required"));
     else if ((field.validity.typeMismatch || field.validity.patternMismatch) && field.type === "email") field.setCustomValidity(t("teamUi.validation.email"));
-    else if (field.validity.patternMismatch && field.name === "mobile") field.setCustomValidity(t("teamUi.validation.mobile"));
+    else if (field.name === "mobile" && (field.validity.patternMismatch || mobileError)) field.setCustomValidity(t("teamUi.validation.mobile"));
     else if (field.validity.tooShort && field.name === "password") field.setCustomValidity(t("teamUi.validation.password"));
   };
 
@@ -129,7 +131,10 @@ function SalesTeamForm({
                 name="mobile"
                 type="tel"
                 inputMode="numeric"
-                pattern="[0-9]{10}"
+                maxLength={11}
+                onBeforeInput={(event) => guardMobileInput(event, t("teamUi.validation.mobile"))}
+                onPaste={(event) => guardMobileInput(event, t("teamUi.validation.mobile"))}
+                pattern="[0-9]{10,11}"
                 onInput={(event) => { event.currentTarget.value = event.currentTarget.value.replace(/[^0-9]/g, ""); }}
                 defaultValue={initialData?.mobile || ""}
                 placeholder={t("teamUi.Enter mobile number")}

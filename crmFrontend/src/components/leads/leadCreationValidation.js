@@ -23,8 +23,8 @@ export function validateLeadCreation(elements, leads, t) {
     const label = t(`leads.fields.${field.name}`, { defaultValue: field.name });
     let message = "";
     if (validity.valueMissing || (field.name === "customerName" && !field.value.trim())) message = t("leadForm.validation.required", { field: label, defaultValue: `${label} is required.` });
-    else if (field.name === "mobileNumber" && !validity.valid) message = t("leadForm.mobileValidation", { defaultValue: "Mobile number must contain exactly 10 digits" });
-    else if (field.name === "alternateContactNumber" && field.value !== "" && !/^[0-9]{10}$/.test(field.value)) message = t("leadForm.validation.alternateMobile", { defaultValue: "Alternate mobile number must contain exactly 10 digits." });
+    else if (field.name === "mobileNumber" && !validity.valid) message = t("leadForm.mobileValidation", { defaultValue: "Mobile number must contain 10 or 11 digits" });
+    else if (field.name === "alternateContactNumber" && field.value !== "" && !/^[0-9]{10,11}$/.test(field.value)) message = t("leadForm.validation.alternateMobile", { defaultValue: "Alternate mobile number must contain 10 or 11 digits." });
     else if (field.name === "emailAddress" && !validEmail(field.value)) message = t("leadForm.validation.email", { defaultValue: "Enter a valid email address." });
     else if (field.name !== "emailAddress" && !validity.valid) message = t("leadForm.validation.invalid", { field: label, defaultValue: `Enter a valid ${label}.` });
     if (message) errors.push({ field: field.name, message });

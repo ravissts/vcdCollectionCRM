@@ -31,7 +31,7 @@ function PageHeader({
             type="button"
             onClick={onButtonClick}
             className="inline-flex items-center justify-center gap-2
-              bg-[#24231F] hover:bg-[#302F2D]
+              bg-[#24231F]
               text-white text-sm font-medium
               px-5 py-2.5 rounded-lg
               transition-colors duration-200

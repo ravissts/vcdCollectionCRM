@@ -29,7 +29,7 @@ test("edit displays an optional password field and create requires it", async ()
     assert.doesNotMatch(edit.match(/<input[^>]*name="password"[^>]*>/)[0], /required/);
     assert.match(create.match(/<input[^>]*name="password"[^>]*>/)[0], /required/);
     const mobile = create.match(/<input[^>]*name="mobile"[^>]*>/)[0];
-    assert.match(mobile, /pattern="\[0-9\]\{10\}"/);
+    assert.match(mobile, /pattern="\[0-9\]\{10,11\}"/);
     assert.match(mobile, /inputMode="numeric"/);
     assert.match(create.match(/<input[^>]*name="email"[^>]*>/)[0], /type="email"/);
   } finally { await server.close(); }

@@ -32,7 +32,11 @@ export default function MaterialForm({ material, onCancel, onCreated, embedded =
   const [error, setError] = useState("");
   const [categoryOptions, setCategoryOptions] = useState([]);
   const [subcategoryOptions, setSubcategoryOptions] = useState([]);
-  const [optionsError, setOptionsError] = useState("");
+  const [categoryError, setCategoryError] = useState("");
+  const [subcategoryError, setSubcategoryError] = useState("");
+  const [categoriesLoading, setCategoriesLoading] = useState(true);
+  const [subcategoriesLoading, setSubcategoriesLoading] = useState(false);
+  const [optionsReload, setOptionsReload] = useState(0);
   const unitOptions = billingUnits[values.calculationMethod] || [];
   const calculatedMeasurement = calculateDirectMeasurement(values);
   const selectedCategory = categoryOptions.find((item) => item.categoryName === values.materialCategory);
@@ -48,23 +52,27 @@ export default function MaterialForm({ material, onCancel, onCreated, embedded =
 
   useEffect(() => {
     let current = true;
+    setCategoriesLoading(true);
+    setCategoryError("");
     getAllCategories({ status: "Active" }).then(({ data }) => {
-      if (current) setCategoryOptions(data || []);
-    }).catch((err) => { if (current) setOptionsError(err.message || "Unable to load categories."); });
+      if (current) setCategoryOptions(Array.isArray(data) ? data : []);
+    }).catch((err) => { if (current) { setCategoryOptions([]); setCategoryError(err.message || "Unable to load categories."); } })
+      .finally(() => { if (current) setCategoriesLoading(false); });
     return () => { current = false; };
-  }, []);
+  }, [optionsReload]);
 
   useEffect(() => {
     let current = true;
     setSubcategoryOptions([]);
-    if (selectedCategoryId) {
-      setOptionsError("");
-      getSubcategories(selectedCategoryId, { status: "Active" }).then(({ data }) => {
-        if (current) { setSubcategoryOptions(data || []); }
-      }).catch((err) => { if (current) setOptionsError(err.message || "Unable to load subcategories."); });
-    }
+    setSubcategoryError("");
+    if (!selectedCategoryId) { setSubcategoriesLoading(false); return () => { current = false; }; }
+    setSubcategoriesLoading(true);
+    getSubcategories(selectedCategoryId, { status: "Active" }).then(({ data }) => {
+      if (current) setSubcategoryOptions(Array.isArray(data) ? data : []);
+    }).catch((err) => { if (current) setSubcategoryError(err.message || "Unable to load subcategories."); })
+      .finally(() => { if (current) setSubcategoriesLoading(false); });
     return () => { current = false; };
-  }, [selectedCategoryId]);
+  }, [selectedCategoryId, optionsReload]);
 
   useEffect(() => {
     if (embedded) return undefined;
@@ -122,10 +130,10 @@ export default function MaterialForm({ material, onCancel, onCreated, embedded =
         <div className="flex items-center justify-between border-b border-[#E4E0D8] px-5 py-4"><h2 id="material-form-title" className="text-lg font-semibold">{t(material ? "materials.editTitle" : "materials.add")}</h2><button type="button" aria-label={t("materials.close")} onClick={onCancel} disabled={saving} className="rounded px-2 py-1 text-xl disabled:opacity-50">×</button></div>
         <fieldset disabled={saving} className="space-y-6 p-5">
           {error && <p role="alert" className="rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-700">{error.startsWith("materials.") ? t(error) : materialMessage(t, error)}</p>}
-          {optionsError && <p role="alert" className="rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-700">{materialMessage(t, optionsError)}</p>}
+          {(categoryError || subcategoryError) && <div role="alert" className="rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-700">{materialMessage(t, categoryError || subcategoryError)} <button type="button" className="underline" onClick={() => setOptionsReload((value) => value + 1)}>{t("materials.retry")}</button></div>}
           <section className="space-y-3"><h3 className="font-semibold">{t("materials.basicInformation")}</h3><div className="grid gap-4 sm:grid-cols-2">
-            <label className={labelClass}>{t("materials.category")} *<select className={inputClass} required value={values.materialCategory} onChange={(event) => change("materialCategory", event.target.value)}><option value="">{t("materials.selectOption")}</option>{material && values.materialCategory && !selectedCategory && <option value={values.materialCategory}>{values.materialCategory}</option>}{categoryOptions.map((category) => <option key={category._id} value={category.categoryName}>{categoryLabel(category, i18n.resolvedLanguage)}</option>)}</select></label>
-            <label className={labelClass}>{t("materials.subcategory")} *<select required className={inputClass} disabled={!values.materialCategory} value={values.materialSubcategory} onChange={(event) => change("materialSubcategory", event.target.value)}><option value="">{t("materials.selectOption")}</option>{material && values.materialSubcategory && !subcategoryOptions.some((item) => item.subcategoryName === values.materialSubcategory) && <option value={values.materialSubcategory}>{values.materialSubcategory}</option>}{subcategoryOptions.map((subcategory) => <option key={subcategory._id} value={subcategory.subcategoryName}>{subcategory.subcategoryName}</option>)}</select></label>
+            <label className={labelClass}>{t("materials.category")} *<select className={inputClass} required value={values.materialCategory} onChange={(event) => change("materialCategory", event.target.value)}><option value="">{t("materials.selectOption")}</option>{material && values.materialCategory && !selectedCategory && <option value={values.materialCategory}>{values.materialCategory}</option>}{categoryOptions.map((category) => <option key={category._id} value={category.categoryName}>{categoryLabel(category, i18n.resolvedLanguage)}</option>)}</select>{categoriesLoading ? <span role="status">{t("materialUi.loadingCategories")}</span> : !categoryError && !categoryOptions.length ? <span>{t("materialUi.noCategories")}</span> : null}</label>
+            <label className={labelClass}>{t("materials.subcategory")} *<select required className={inputClass} disabled={!values.materialCategory} value={values.materialSubcategory} onChange={(event) => change("materialSubcategory", event.target.value)}><option value="">{t("materials.selectOption")}</option>{material && values.materialSubcategory && !subcategoryOptions.some((item) => item.subcategoryName === values.materialSubcategory) && <option value={values.materialSubcategory}>{values.materialSubcategory}</option>}{subcategoryOptions.map((subcategory) => <option key={subcategory._id} value={subcategory.subcategoryName}>{subcategory.subcategoryName}</option>)}</select>{subcategoriesLoading ? <span role="status">{t("materialUi.loadingSubcategories")}</span> : selectedCategoryId && !subcategoryError && !subcategoryOptions.length ? <span>{t("materialUi.noSubcategories")}</span> : null}</label>
             {renderInput("materialName", t("materials.name"), { required: true, autoFocus: true })}
             {renderInput("brandName", t("materials.brand"))}
           </div></section>

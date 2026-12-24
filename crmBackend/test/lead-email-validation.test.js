@@ -34,11 +34,11 @@ test("lead creation validates optional email and alternate mobile", async (t) =>
   }
   const valid = await create("  Person+tag@Example.com  ");
   assert.equal(valid.code, 201); assert.equal(saved.emailAddress, "person+tag@example.com");
-  for (const alternate of ["123456789", "12345678901", "123456789a", "12345-7890", " ", 9876543210]) {
+  for (const alternate of ["123456789", "123456789012", "123456789a", "12345-7890", " ", 9876543210]) {
     const res = await create(undefined, alternate);
-    assert.equal(res.code, 400); assert.match(res.body.message, /alternate mobile.*10 digits/i);
+    assert.equal(res.code, 400); assert.match(res.body.message, /alternate mobile.*10 or 11 digits/i);
   }
-  for (const alternate of [undefined, "", "9876543210"]) {
+  for (const alternate of [undefined, "", "9876543210", "09876543210"]) {
     const res = await create(undefined, alternate);
     assert.equal(res.code, 201); assert.equal(saved.alternateContactNumber, alternate || undefined);
   }

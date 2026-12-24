@@ -1,5 +1,5 @@
 import { useTranslation } from "react-i18next";
-import { leadDate, leadErrorLabel, leadFieldLabel, leadLocale, leadRequirementDescription, leadValueLabel } from "./leadDisplay";
+import { assigneeId, leadDate, leadErrorLabel, leadFieldLabel, leadLocale, leadRequirementDescription, leadValueLabel } from "./leadDisplay";
 import { useEffect, useRef, useState } from "react";
 import { X } from "lucide-react";
 import { getDrawerAssignees, getLeadActivities, getLeadWorkspaceHistory } from "../../services/leadService";
@@ -36,7 +36,6 @@ function LeadOverview({
   assignees,
   assigneeError,
   onRetryAssignees,
-  showAssignedAsNew,
 }) {
   const { t, i18n } = useTranslation();
   const locale = leadLocale(i18n);
@@ -103,7 +102,9 @@ function LeadOverview({
                 onChange={(event) => updateDraft("leadStatus", event.target.value)}
               >
                 {!displayStatus(lead.leadStatus) && <option value="" disabled>{t("leadDrawer.selectStatus", { defaultValue: "Select a status" })}</option>}
-                {lead.leadStatus === "Assigned" && <option value="Assigned" disabled>{leadValueLabel(t, "leadStatus", showAssignedAsNew ? "New" : "Assigned")}</option>}
+                {editableDisplayStatus(lead.leadStatus) && !standardStatuses.includes(lead.leadStatus) && lead.leadStatus !== "Follow-up" && (
+                  <option value={lead.leadStatus} disabled>{leadValueLabel(t, "leadStatus", lead.leadStatus)}</option>
+                )}
                 {(canFollowUp || lead.leadStatus === "Follow-up") && <option value="Follow-up" disabled={!canFollowUp}>{leadValueLabel(t, "leadStatus", "Follow-up")}</option>}
                 {standardStatuses.map((status) => (
                   <option key={status} value={status}>{leadValueLabel(t, "leadStatus", status)}</option>
@@ -119,13 +120,13 @@ function LeadOverview({
                 disabled={saving || !assignees.length}
                 onChange={(event) => updateDraft("assignedSalesPerson", event.target.value)}
               >
-                {!assignees.some((person) => person._id === overviewDraft.assignedSalesPerson) && (
+                {!assignees.some((person) => assigneeId(person) === overviewDraft.assignedSalesPerson) && (
                   <option value={overviewDraft.assignedSalesPerson} disabled>
-                    {lead.assignedSalesPerson?.name || t(lead.assignedSalesPerson ? "leadDrawer.currentAssignee" : "leadDrawer.unassigned")}
+                    {lead.assignedSalesPerson?.name || t(lead.assignedSalesPerson ? "leadDrawer.currentAssignee" : "leads.selectAssignee")}
                   </option>
                 )}
                 {assignees.map((person) => (
-                  <option key={person._id} value={person._id}>{person.name} ({leadValueLabel(t, "role", person.role)})</option>
+                  <option key={assigneeId(person)} value={assigneeId(person)}>{person.name} ({leadValueLabel(t, "role", person.role)})</option>
                 ))}
               </select>
             </label> : <div><p className="text-xs font-medium text-[#555149]">{t("leads.fields.assignedSalesPerson")}</p><p className="mt-1 text-sm text-[#252525]">{lead.assignedSalesPerson?.name || "-"}</p></div>}
@@ -145,7 +146,7 @@ function LeadOverview({
             )}
           </>
         ) : [
-          ["leads.fields.leadStatus", leadValueLabel(t, "leadStatus", showAssignedAsNew && lead.leadStatus === "Assigned" ? "New" : lead.leadStatus)],
+          ["leads.fields.leadStatus", leadValueLabel(t, "leadStatus", lead.leadStatus)],
           ["leads.fields.assignedSalesPerson", lead.assignedSalesPerson?.name],
         ].map(([label, value]) => (
           <div key={label}>
@@ -249,6 +250,13 @@ function activityValue(t, locale, field, value) {
   return typeof value === "object" ? JSON.stringify(value) : leadValueLabel(t, name, String(value));
 }
 
+export function ActivityChangeValue({ activity, field, oldValue, newValue, t, locale }) {
+  if (activity.action === "LEAD_ASSIGNED" && activity.description === "Lead assigned at creation" && field === "assignedSalesPerson" && (oldValue == null || oldValue === "Unassigned")) {
+    return activityValue(t, locale, field, newValue);
+  }
+  return <>{activityValue(t, locale, field, oldValue)}{" → "}{activityValue(t, locale, field, newValue)}</>;
+}
+
 function activityTimestamp(value, locale) {
   const timestamp = new Date(value);
   if (value == null || Number.isNaN(timestamp.getTime())) return "\u2014";
@@ -258,6 +266,24 @@ function activityTimestamp(value, locale) {
 }
 
 
+// Legacy assignment events included a synthetic status change. Keep the assignment
+// and any other edits visible without changing the stored activity records.
+function visibleActivities(activities) {
+  return activities.flatMap((activity, index) => {
+    if (!activity.changes?.length) return [activity];
+    const previous = activities[index + 1];
+    const assignmentUpdate = activity.description === "Lead status updated on assignment" ||
+      (activity.description === "Lead information updated" &&
+        previous?.action === "LEAD_ASSIGNED" && previous.description === "Lead assigned to a different team member" &&
+        previous.performedBy?._id === activity.performedBy?._id &&
+        previous.assignmentWorkspace === activity.assignmentWorkspace);
+    const changes = activity.changes.filter(({ field, oldValue, newValue }) =>
+      field !== "leadStatus" || (oldValue !== newValue && !(assignmentUpdate && newValue === "Assigned"))
+    );
+    return changes.length ? [{ ...activity, changes }] : [];
+  });
+}
+
 function LeadActivityHistory({ leadId, scopedActivities }) {
   const { t, i18n } = useTranslation();
   const locale = leadLocale(i18n);
@@ -266,7 +292,7 @@ function LeadActivityHistory({ leadId, scopedActivities }) {
   const [error, setError] = useState("");
 
   useEffect(() => {
-    if (Array.isArray(scopedActivities)) { setHistory(scopedActivities); setError(""); return undefined; }
+    if (Array.isArray(scopedActivities)) { setHistory(visibleActivities(scopedActivities)); setError(""); return undefined; }
     const controller = new AbortController();
 
     setHistory(null);
@@ -284,7 +310,7 @@ function LeadActivityHistory({ leadId, scopedActivities }) {
               new Date(a.createdAt).getTime()
           );
 
-          setHistory(newestFirst);
+          setHistory(visibleActivities(newestFirst));
         }
       })
       .catch((error) => {
@@ -374,9 +400,7 @@ function LeadActivityHistory({ leadId, scopedActivities }) {
                       {" "}
 
                       <dd className="inline whitespace-pre-wrap">
-                        {activityValue(t, locale, field, oldValue)}
-                        {" → "}
-                        {activityValue(t, locale, field, newValue)}
+                        <ActivityChangeValue activity={activity} field={field} oldValue={oldValue} newValue={newValue} t={t} locale={locale} />
                       </dd>
                     </div>
                   )
@@ -404,7 +428,7 @@ function LeadView({
 }) {
   const { t, i18n } = useTranslation();
   const dialog = useRef(null);
-  const assignedId = lead.assignedSalesPerson?._id ?? lead.assignedSalesPerson ?? "";
+  const assignedId = assigneeId(lead.assignedSalesPerson);
   const actorRole = managementAccess?.role || user?.role;
   const ownLead = Boolean(user?.id) && String(assignedId) === String(user.id);
   const canManageOwned = !teamData && (actorRole === "Admin" || ownLead);
@@ -656,7 +680,6 @@ function LeadView({
               assignees={assignees}
               assigneeError={assigneeError}
               onRetryAssignees={() => setAssigneeAttempt((attempt) => attempt + 1)}
-              showAssignedAsNew={["Sales Executive", "Team Leader"].includes(user?.role)}
             />
           </section>
 
