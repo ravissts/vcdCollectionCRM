@@ -16,9 +16,15 @@ test("Admin edit form includes follow-ups; Team Leader follow-up view has no wri
     const instance = i18n.createInstance(); await instance.init({ lng: "en", resources: { en: { translation: en } } });
     const lead = { _id: "lead-1", leadStatus: "New", customerName: "Test" };
     const render = (element) => renderToStaticMarkup(React.createElement(I18nextProvider, { i18n: instance }, element));
-    const admin = render(React.createElement(LeadForm, { initialData: lead, user: { role: "Admin", id: "admin" } }));
+    const user = { role: "Admin", id: "admin" };
+    const followUpAccess = { role: "Admin", view: true, create: true, update: true };
+    const edit = (access) => render(React.createElement(LeadForm, { initialData: lead, user, followUpAccess: access }));
+    const admin = edit(followUpAccess);
     assert.match(admin, /Add Follow-up/);
-    const create = render(React.createElement(LeadForm, { user: { role: "Admin", id: "admin" } }));
+    for (const access of [undefined, { ...followUpAccess, create: false }, { ...followUpAccess, role: "Team Leader" }]) {
+      assert.doesNotMatch(edit(access), /Add Follow-up/);
+    }
+    const create = render(React.createElement(LeadForm, { user, followUpAccess }));
     assert.doesNotMatch(create, /Add Follow-up/);
     const leader = render(React.createElement(LeadFollowUps, { lead, user: { role: "Team Leader", id: "leader" }, canManage: false }));
     assert.doesNotMatch(leader, /Add Follow-up|Edit Follow-up/);

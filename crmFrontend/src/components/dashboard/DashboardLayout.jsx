@@ -127,7 +127,7 @@ function DashboardLayout({ user, onLogout }) {
         ) : currentViewUser.role === "Admin" ? <AdminDashboard onOpenLeads={openLeads} /> : currentViewUser.role === "Team Leader" ? <TeamLeaderDashboard user={currentViewUser} onOpenLeads={openLeads} /> : null;
 
       case "Leads":
-        return <Leads user={user} initialStatusFilter={leadStatusFilter} notificationRecord={notificationRecord} />;
+        return <Leads user={user} followUpAccess={followUpAccess} initialStatusFilter={leadStatusFilter} notificationRecord={notificationRecord} />;
 
       case "Import Leads":
         return importAccess === true ? <ImportLeads canImport /> : null;
